@@ -4,6 +4,7 @@ Every function takes and returns DataFrames (no reads or writes), so the same
 logic runs locally, on Databricks and in the cloud.
 """
 
+# from h11 import Data
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
@@ -40,10 +41,12 @@ RULE_ORDER = [
     "null_timestamp",
     "pickup_outside_file_month",
     "dropoff_before_pickup",
-    "zero_or_negative_distance",
+    "null_or_negative_distance",
     "zero_or_negative_fare",
     DUPLICATE_RULE
 ]
+
+FLAG_COLUMNS = ["is_zero_distance","is_suspect_duration"]
 
 def rules() -> list[tuple[str,Column]]:
     """Filter rules, in order. Each condition is True for a row that must be DROPPED.
@@ -59,7 +62,7 @@ def rules() -> list[tuple[str,Column]]:
             "pickup_outside_file_month", ((F.year("pickup_at") != F.col("_source_year")) | (F.month("pickup_at") != F.col("_source_month"))),
         ),
         ("dropoff_before_pickup", F.col("dropoff_at") < F.col("pickup_at")),
-        ("zero_or_negative_distance", F.col("trip_distance").isNull() | (F.col("trip_distance") <= 0)),
+        ("null_or_negative_distance", F.col("trip_distance").isNull() | (F.col("trip_distance") < 0)),
         ("zero_or_negative_fare", F.col("fare_amount").isNull() | (F.col("fare_amount") <= 0)),
     ]
 
@@ -81,3 +84,9 @@ def remove_duplicates(df: DataFrame) -> DataFrame:
 def add_trip_durations(df: DataFrame) -> DataFrame:
     seconds = F.timestamp_diff("SECOND",F.col("pickup_at"), F.col("dropoff_at"))
     return df.withColumn("trip_duration_min",F.round(seconds / 60.0, 2))
+
+def add_quality_flags(df: DataFrame, max_trip_minutes:int) -> DataFrame:
+    return (
+        df.withColumn("is_zero_distance", F.col("trip_distance") == 0)
+        .withColumn("is_suspect_duration",F.col("trip_duration_min") > max_trip_minutes)
+    )
