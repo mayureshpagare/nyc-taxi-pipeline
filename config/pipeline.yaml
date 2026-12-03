@@ -17,3 +17,6 @@ tables:
   bronze: yellow_trips
   silver: yellow_trips
   silver_rule_counts: _rule_counts
+
+silver:
+  max_trip_minutes: 1440
