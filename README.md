@@ -29,7 +29,7 @@ flowchart LR
 |---|---|---|
 | **Landing** | Raw files exactly as downloaded | Stored as `yellow/yyyy/mm/`; written atomically, skipped if already present |
 | **Bronze** | Replayable raw history in Delta | No business logic; adds `_ingested_at`, `_source_file`; one partition per source month (`_source_year`, `_source_month`), replaced on re-run with `replaceWhere` |
-| **Silver** | Trustworthy, analysis-ready trips | Type casting, invalid-row filtering, dedupe, zone lookup join, `trip_duration_min` |
+| **Silver** | Trustworthy, analysis-ready trips | snake_case schema, logged drop rules and quality flags, dedupe, `trip_duration_min`, pickup/dropoff borough and zone via a left join to TLC's zone lookup |
 | **Gold** | Answers to business questions | Daily trips and revenue by borough, demand by hour, fare per mile, top routes |
 
 ---
@@ -62,8 +62,10 @@ What changed between environments, and why, is documented in [`docs/environment-
 │   ├── spark_session.py          # Local SparkSession with Delta enabled
 │   ├── smoke_test.py             # Checks Spark + Delta can write and read
 │   ├── ingest/                   # Download raw files to landing
+│   │   └── zones.py              # Download the taxi-zone lookup CSV (reference data)
 │   ├── bronze/                   # Landing → Bronze Delta table (+ metadata columns)
-│   ├── silver/
+│   ├── silver/                   # Bronze → Silver: rules, flags, dedupe, zone names
+│   │   └── zones.py              # Zone lookup → Silver zones table; join helper
 │   ├── gold/
 │   └── quality/                  # Row-count reconciliation + assertions
 ├── orchestration/
@@ -101,6 +103,11 @@ pip install -r requirements.txt                      # pyspark, delta-spark, duc
 ### Run the pipeline for one month
 
 ```bash
+# once (and whenever TLC updates the zone lookup)
+python -m src.ingest.zones
+python -m src.silver.zones
+
+# per month
 python -m src.ingest --year 2024 --month 1
 python -m src.bronze --year 2024 --month 1
 python -m src.silver --year 2024 --month 1
@@ -143,6 +150,8 @@ Silver-layer rules for January 2024, applied in this order. A row that breaks se
 
 Each run reconciles `bronze = silver + dropped` (flagged rows stay in Silver) and fails if that doesn't hold, or if assertions on the written data break (for example, null or negative trip durations).
 
+**Zone lookup join.** Borough and zone names come from TLC's 265-row zone lookup, joined twice (once for pickup, once for dropoff) as left broadcast joins. Two guards stop the join from adding rows (fan-out): the run fails if the lookup has a duplicate `location_id`, or if the row count changes across the join. TLC's own "Unknown" (ID 264) and "N/A" (ID 265) are kept as text, so that a null borough only ever means the ID wasn't in the lookup. For January 2024, 0 IDs were missing from the lookup, 10,216 pickups were "Unknown" and 1,512 were "N/A"; Manhattan accounts for 89% of pickups (2,615,873).
+
 ---
 
 ## Results
@@ -157,7 +166,7 @@ _Dashboard screenshots and key findings will go here._
   - [x] Environment + Delta smoke test
   - [x] Ingest to landing
   - [x] Bronze
-  - [ ] Silver
+  - [x] Silver (rules, flags, zone lookup)
   - [ ] Gold
   - [ ] Data-quality checks
   - [ ] Airflow DAG
