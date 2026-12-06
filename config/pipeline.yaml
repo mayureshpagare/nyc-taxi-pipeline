@@ -17,6 +17,11 @@ tables:
   bronze: yellow_trips
   silver: yellow_trips
   silver_rule_counts: _rule_counts
+  silver_zones: zones
 
 silver:
   max_trip_minutes: 1440
+
+reference:
+  dataset: reference
+  zones_url: "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
