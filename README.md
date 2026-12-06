@@ -123,20 +123,25 @@ Row counts reconciled between layers (each run fails if they differ):
 
 | Month | Landing | Bronze | Silver | Gold |
 |---|---|---|---|---|
-| 2024-01 | 2,964,624 | 2,964,624 | _TBD_ | _TBD_ |
-| 2024-02 | 3,007,526 | 3,007,526 | _TBD_ | _TBD_ |
+| 2024-01 | 2,964,624 | 2,964,624 | 2,926,210 | _TBD_ |
+| 2024-02 | 3,007,526 | 3,007,526 | 2,966,005 | _TBD_ |
 
-Silver-layer rules and how many rows each removed (filled in after running):
+Silver-layer rules for January 2024, applied in this order. A row that breaks several rules is counted under the first one. Counts come from the `silver/_rule_counts` metrics table, which each run writes.
 
-| Rule | Rows dropped | % of month |
-|---|---|---|
-| Negative or zero fare | _TBD_ | _TBD_ |
-| Zero trip distance | _TBD_ | _TBD_ |
-| Dropoff before pickup | _TBD_ | _TBD_ |
-| Pickup outside the file's month | _TBD_ | _TBD_ |
-| Duplicates | _TBD_ | _TBD_ |
+| Rule | Action | Rows | % of month |
+|---|---|---|---|
+| Null pickup or dropoff time | Drop | 0 | 0.0000% |
+| Pickup outside the file's month | Drop | 18 | 0.0006% |
+| Dropoff before pickup | Drop | 56 | 0.0019% |
+| Null or negative distance | Drop | 0 | 0.0000% |
+| Zero or negative fare | Drop | 38,340 | 1.2933% |
+| Duplicates (all trip columns identical) | Drop | 0 | 0.0000% |
+| Zero trip distance (`is_zero_distance`) | Flag | 56,569 | 1.9081% |
+| Trip longer than 24 h (`is_suspect_duration`) | Flag | 15 | 0.0005% |
 
-Each run also reconciles row counts between layers and fails if assertions break (for example, no null pickup times in Silver).
+**Drop what's impossible, flag what's suspicious.** Zero-distance trips were dropped at first, but profiling showed that 34,251 of them start and end in different zones, and together they carry **$1.86 M** in fares (about 2% of January's revenue). Usually it's the distance reading that failed, not the trip, so they're kept and flagged. Revenue and trip counts include them, while fare per mile and distance rankings exclude them. Trips longer than 24 hours are flagged because the meter charges waiting time: one trip lasted 6.5 days but cost only $30.30, which points to a meter left running. The 24-hour limit is set in `config/pipeline.yaml`.
+
+Each run reconciles `bronze = silver + dropped` (flagged rows stay in Silver) and fails if that doesn't hold, or if assertions on the written data break (for example, null or negative trip durations).
 
 ---
 
