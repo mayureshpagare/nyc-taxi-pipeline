@@ -74,8 +74,13 @@ At the end of each stage, ask me 3–5 interview-style questions about what we b
 > Update this section at the start of each session.
 
 - **Stage:** 1 — Local build
-- **Done:** environment setup, config (`config/pipeline.yaml`), Delta smoke test (`src/smoke_test.py`),ingest (`Jan 2024 = 2,964,624 rows`)
-- **Working on today:** Bronze
+- **Done:**
+  - Environment setup, config (`config/pipeline.yaml`), Delta smoke test (`src/smoke_test.py`)
+  - Ingest: monthly trip files + zone lookup CSV (`src/ingest/`)
+  - Bronze: one partition per source month, `replaceWhere`, landing→Bronze reconciliation (`src/bronze/`)
+  - Silver: drop rules + quality flags (`is_zero_distance`, `is_suspect_duration`), dedupe, `trip_duration_min`, zone join with fan-out guards, `_rule_counts` metrics table (`src/silver/`)
+  - Verified counts — Bronze / Silver: 2024-01 = 2,964,624 / 2,926,210; 2024-02 = 3,007,526 / 2,966,005
+- **Working on today:** Gold (business aggregates)
 - **Blocked on / questions:** _none_
 
 ## Session start prompt
