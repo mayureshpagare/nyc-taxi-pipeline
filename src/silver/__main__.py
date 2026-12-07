@@ -9,6 +9,7 @@ from pyspark.sql import functions as F
 
 from src.bronze.transform import PARTITION_COLUMNS, month_predicate
 from src.common import layer_path, load_config
+from src.delta_io import write_month
 from src.silver.zones import add_zone_names, assert_unique_key
 from src.silver.transform import (
     DROP_REASON,
@@ -31,16 +32,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--year", type=int, required=True)
     parser.add_argument("--month", type=int, required= True, choices=range(1,13))
     return parser.parse_args()
-
-def write_month(df: DataFrame, path:str, predicate:str) -> None:
-    """Idempotent: Replace only this month's partition (same pattern as Bronze)"""
-    (
-        df.write.format("delta")
-        .mode("overwrite")
-        .option("replaceWhere",predicate)
-        .partitionBy(*PARTITION_COLUMNS)
-        .save(path)
-    )
 
 def rule_counts_frame(spark:SparkSession, dropped:dict, flagged:dict, bronze_rows:int, year:int, month:int) -> DataFrame:
     """One row per rule for this month, ready for the README's 'Rows Dropped' table"""

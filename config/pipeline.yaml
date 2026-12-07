@@ -18,6 +18,10 @@ tables:
   silver: yellow_trips
   silver_rule_counts: _rule_counts
   silver_zones: zones
+  gold_daily_borough: daily_borough
+  gold_hourly_demand: hourly_demand
+  gold_fare_per_mile: fare_per_mile
+  gold_routes: routes
 
 silver:
   max_trip_minutes: 1440
@@ -25,3 +29,4 @@ silver:
 reference:
   dataset: reference
   zones_url: "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
+
