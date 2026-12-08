@@ -1,8 +1,6 @@
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-PARTITION_COLUMNS = ["_source_year","_source_month"]
-
 def add_ingestion_metadata(df: DataFrame, source_file: str, year: int, month: int) -> DataFrame:
     return (
         df.withColumn("_ingested_at", F.current_timestamp())

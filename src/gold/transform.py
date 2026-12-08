@@ -7,10 +7,14 @@ Silver and break the reconciliation. Round in the dashboard, not in storage.
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
-from src.bronze.transform import PARTITION_COLUMNS
+from src.delta_io import PARTITION_COLUMNS
+
 
 MONTH_COLUMNS = PARTITION_COLUMNS
 NOT_IN_LOOKUP = "Not in Lookup"
+
+def _trusted_distance() -> F.Column:
+    return ~F.col("is_zero_distance") & ~F.col("is_suspect_distance")
 
 def _zone_label(column:str) -> F.Column:
     return F.coalesce(F.col(column), F.lit(NOT_IN_LOOKUP))
@@ -23,7 +27,7 @@ def daily_borough(silver: DataFrame) -> DataFrame:
             F.count("*").alias("trips"),
             F.sum("total_amount").alias("revenue_usd"),
             F.sum("fare_amount").alias("fare_usd"),
-            F.avg(F.when(~F.col("is_suspect_duration"),F.col("trip_duration_min"))).alias("avg_trip_duration"),
+            F.avg(F.when(~F.col("is_suspect_duration"),F.col("trip_duration_min"))).alias("avg_trip_minutes"),
         )
     )
 
@@ -32,7 +36,7 @@ def hourly_demand(silver:DataFrame) -> DataFrame:
     return (
         silver.groupBy(
             *MONTH_COLUMNS,
-            F.dayofweek("pickup_at").alias("days_of_week"),
+            F.dayofweek("pickup_at").alias("day_of_week"),
             F.date_format("pickup_at","E").alias("day_name"),
             F.hour("pickup_at").alias("hour"),
         )
@@ -42,7 +46,7 @@ def hourly_demand(silver:DataFrame) -> DataFrame:
 def fare_per_mile(silver: DataFrame) -> DataFrame:
     """Grain: pickup borough. Ratio of sums (not average of ratios), zero-distance trips excluded."""
     return (
-        silver.where(~F.col("is_zero_distance"))
+        silver.where(_trusted_distance())
         .groupBy(*MONTH_COLUMNS,_zone_label("pu_borough").alias("pu_borough"))
         .agg(
             F.count("*").alias("trips_used"),
@@ -62,7 +66,7 @@ def routes(silver: DataFrame) -> DataFrame:
         )
         .agg(
             F.count("*").alias("trips"),
-            F.avg(F.when(~F.col("is_zero_distance"),F.col("trip_distance"))).alias("avg_distance"),
+            F.avg(F.when(_trusted_distance(),F.col("trip_distance"))).alias("avg_distance_miles"),
             F.avg(F.when(~F.col("is_suspect_duration"), F.col("trip_duration_min"))).alias("avg_trip_minutes"),
         )
     )

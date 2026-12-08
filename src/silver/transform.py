@@ -4,7 +4,6 @@ Every function takes and returns DataFrames (no reads or writes), so the same
 logic runs locally, on Databricks and in the cloud.
 """
 
-# from h11 import Data
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
@@ -46,7 +45,7 @@ RULE_ORDER = [
     DUPLICATE_RULE
 ]
 
-FLAG_COLUMNS = ["is_zero_distance","is_suspect_duration"]
+FLAG_COLUMNS = ["is_zero_distance","is_suspect_duration","is_suspect_distance"]
 
 def rules() -> list[tuple[str,Column]]:
     """Filter rules, in order. Each condition is True for a row that must be DROPPED.
@@ -85,8 +84,20 @@ def add_trip_durations(df: DataFrame) -> DataFrame:
     seconds = F.timestamp_diff("SECOND",F.col("pickup_at"), F.col("dropoff_at"))
     return df.withColumn("trip_duration_min",F.round(seconds / 60.0, 2))
 
-def add_quality_flags(df: DataFrame, max_trip_minutes:int) -> DataFrame:
+def implied_speed_mph() -> Column:
+    return F.when(
+        F.col("trip_duration_min") > 0,
+        F.col("trip_distance") / (F.col("trip_duration_min") / 60),
+    )
+
+def add_quality_flags(df: DataFrame, max_trip_minutes:int, max_trip_miles:float, max_speed_mph:float) -> DataFrame:
+    suspect_distance = (
+        (F.col("trip_distance") > max_trip_miles)
+        | ((F.col("trip_duration_min") == 0) & (F.col("trip_distance")>0))
+        | (implied_speed_mph() > max_speed_mph)
+    )
     return (
         df.withColumn("is_zero_distance", F.col("trip_distance") == 0)
         .withColumn("is_suspect_duration",F.col("trip_duration_min") > max_trip_minutes)
+        .withColumn("is_suspect_distance", F.coalesce(suspect_distance, F.lit(False)))
     )

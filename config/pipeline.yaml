@@ -25,6 +25,8 @@ tables:
 
 silver:
   max_trip_minutes: 1440
+  max_trip_miles: 100
+  max_speed_mph: 80
 
 reference:
   dataset: reference

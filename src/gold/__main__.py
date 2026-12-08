@@ -39,7 +39,7 @@ def check_tables(silver_rows:int, silver_revenue:float, tables:dict[str, DataFra
 
     keys = {
         "daily_borough":["trip_date","pu_borough"],
-        "hourly_demand":["days_of_week","hour"],
+        "hourly_demand":["day_of_week","hour"],
         "fare_per_mile": ["pu_borough"],
         "routes":["pu_zone","do_zone"],
     }

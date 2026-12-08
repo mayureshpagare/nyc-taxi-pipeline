@@ -7,7 +7,7 @@ import sys
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from src.bronze.transform import PARTITION_COLUMNS, month_predicate
+from src.bronze.transform import month_predicate
 from src.common import layer_path, load_config
 from src.delta_io import write_month
 from src.silver.zones import add_zone_names, assert_unique_key
@@ -49,7 +49,7 @@ def main() -> int:
     args = parse_args()
     config = load_config()
     tables = config["tables"]
-    max_trip_minutes = config["silver"]["max_trip_minutes"]
+    silver_config = config["silver"]
 
     bronze_table = str(layer_path(config, "bronze") / tables["bronze"])
     silver_table = str(layer_path(config, "silver") / tables["silver"])
@@ -82,7 +82,8 @@ def main() -> int:
         deduped = remove_duplicates(valid)
         deduped_rows = deduped.count()
         dropped[DUPLICATE_RULE] = valid_rows - deduped_rows
-        silver = add_zone_names(add_quality_flags( add_trip_durations(deduped), max_trip_minutes),zones)
+        flagged_trips = add_quality_flags( add_trip_durations(deduped), max_trip_minutes = silver_config["max_trip_minutes"],max_trip_miles = silver_config["max_trip_miles"],max_speed_mph = silver_config["max_speed_mph"])
+        silver = add_zone_names(flagged_trips,zones)
 
         stats = silver.agg(
             F.count("*").alias("rows"), 

@@ -4,8 +4,9 @@ import argparse
 import logging
 import sys
 
-from src.bronze.transform import PARTITION_COLUMNS, add_ingestion_metadata, month_predicate
+from src.bronze.transform import add_ingestion_metadata, month_predicate
 from src.common import layer_path, load_config
+from src.delta_io import write_month
 from src.ingest.download import build_url, landing_file_path
 from src.spark_session import get_spark
 
@@ -39,13 +40,7 @@ def main() -> int:
 
         bronze = add_ingestion_metadata(raw, landing_file.name, args.year, args.month)
 
-        (
-            bronze.write.format("delta")
-            .mode("overwrite")
-            .option("replaceWhere",predicate)
-            .partitionBy(*PARTITION_COLUMNS)
-            .save(str(bronze_table))
-        )
+        write_month(bronze, bronze_table, predicate)
 
         bronze_rows = spark.read.format("delta").load(str(bronze_table)).where(predicate).count()
         if bronze_rows != source_rows:
