@@ -29,7 +29,7 @@ flowchart LR
 |---|---|---|
 | **Landing** | Raw files exactly as downloaded | Stored as `yellow/yyyy/mm/`; written atomically, skipped if already present |
 | **Bronze** | Replayable raw history in Delta | No business logic; adds `_ingested_at`, `_source_file`; one partition per source month (`_source_year`, `_source_month`), replaced on re-run with `replaceWhere` |
-| **Silver** | Trustworthy, analysis-ready trips | snake_case schema, logged drop rules and quality flags, dedupe, `trip_duration_min`, pickup/dropoff borough and zone via a left join to TLC's zone lookup |
+| **Silver** | Trustworthy, analysis-ready trips | snake_case schema, logged drop rules and quality flags (zero distance, suspect duration, suspect distance), dedupe, `trip_duration_min`, pickup/dropoff borough and zone via a left join to TLC's zone lookup |
 | **Gold** | Answers to business questions | Four tables per month: `daily_borough` (trips, revenue), `hourly_demand` (day of week × hour), `fare_per_mile` (by borough), `routes` (zone → zone, ranked). Reconciled to Silver before writing |
 
 ---
@@ -146,6 +146,7 @@ Silver-layer rules for January 2024, applied in this order. A row that breaks se
 | Duplicates (all trip columns identical) | Drop | 0 | 0.0000% |
 | Zero trip distance (`is_zero_distance`) | Flag | 56,569 | 1.9081% |
 | Trip longer than 24 h (`is_suspect_duration`) | Flag | 15 | 0.0005% |
+| Impossible distance (`is_suspect_distance`) | Flag | 1,123 | 0.0379% |
 
 **Drop what's impossible, flag what's suspicious.** Zero-distance trips were dropped at first, but profiling showed that 34,251 of them start and end in different zones, and together they carry **$1.86 M** in fares (about 2% of January's revenue). Usually it's the distance reading that failed, not the trip, so they're kept and flagged. Revenue and trip counts include them, while fare per mile and distance rankings exclude them. Trips longer than 24 hours are flagged because the meter charges waiting time: one trip lasted 6.5 days but cost only $30.30, which points to a meter left running. The 24-hour limit is set in `config/pipeline.yaml`.
 
@@ -155,7 +156,16 @@ Each run reconciles `bronze = silver + dropped` (flagged rows stay in Silver) an
 
 **Gold checks.** Before writing, each Gold run checks that `sum(trips)` in `daily_borough` and in `hourly_demand` equals the Silver row count for the month, that `revenue_usd` matches Silver's `total_amount` to within $0.01, and that no grouping key is null. Sums are stored unrounded, so these checks are exact. Revenue is `total_amount` (fare + tips + tolls + surcharges); `fare_usd` holds the metered fare alone. Fare per mile is `sum(fare) / sum(distance)`, not an average of per-trip ratios, which very short trips would distort.
 
-**Known issue: impossible distances (fix in progress).** 56 January trips record more than 100 miles, for example 312,722 miles in 13 minutes for a $14.46 fare. Together they add 1.26 M miles, which is 12% of all recorded miles, and that drags Brooklyn's fare per mile down to $1.94 (it's $4.68 without them). Their fares look genuine, so they will be flagged rather than dropped, and the two distance metrics (`fare_per_mile` and the route distances) will exclude them.
+**Impossible distances.** Some odometer readings can't be real: one January trip records 312,722 miles in 13 minutes for a $14.46 fare. A trip is flagged `is_suspect_distance` if any of these hold:
+
+- it's longer than 100 miles;
+- it records miles in zero minutes;
+- its average door-to-door speed is over 80 mph. NYC's default speed limit is 25 mph and its highways are 45–55 mph, so a whole-trip average over 80 isn't credible.
+
+Both limits are in `config/pipeline.yaml`. Zero-distance trips are left to `is_zero_distance`, so the two flags never overlap. In January, 1,123 trips are flagged. They carry 1.27 M miles, about 12% of all recorded miles, but only $60 K in fares. Their fares look genuine, so they're kept for revenue and trip counts and excluded only from `fare_per_mile` and the route distances. That moves Brooklyn's fare per mile from $1.94 to $4.68, and Manhattan's from $5.49 to $6.46. Lower limits were tested and rejected:
+
+- A 50-mile cap would have flagged 333 real airport-to-outside-NYC trips.
+- Raising the speed cap to 120 mph would have let through 128 trips, most of them under a minute long.
 
 ---
 
@@ -172,7 +182,7 @@ _Dashboard screenshots and key findings will go here._
   - [x] Ingest to landing
   - [x] Bronze
   - [x] Silver (rules, flags, zone lookup)
-  - [x] Gold (distance-outlier flag pending)
+  - [x] Gold (daily borough, hourly demand, fare per mile, routes)
   - [ ] Data-quality checks
   - [ ] Airflow DAG
   - [ ] Dashboard
