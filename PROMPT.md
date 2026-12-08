@@ -78,9 +78,11 @@ At the end of each stage, ask me 3–5 interview-style questions about what we b
   - Environment setup, config (`config/pipeline.yaml`), Delta smoke test (`src/smoke_test.py`)
   - Ingest: monthly trip files + zone lookup CSV (`src/ingest/`)
   - Bronze: one partition per source month, `replaceWhere`, landing→Bronze reconciliation (`src/bronze/`)
-  - Silver: drop rules + quality flags (`is_zero_distance`, `is_suspect_duration`), dedupe, `trip_duration_min`, zone join with fan-out guards, `_rule_counts` metrics table (`src/silver/`)
-  - Verified counts — Bronze / Silver: 2024-01 = 2,964,624 / 2,926,210; 2024-02 = 3,007,526 / 2,966,005
-- **Working on today:** Gold (business aggregates)
+  - Silver: drop rules + quality flags (`is_zero_distance`, `is_suspect_duration`, `is_suspect_distance`), dedupe, `trip_duration_min`, zone join with fan-out guards, `_rule_counts` metrics table (`src/silver/`)
+  - Gold: `daily_borough`, `hourly_demand`, `fare_per_mile`, `routes`, reconciled to Silver before writing (`src/gold/`)
+  - Shared idempotent write helper `write_month` + `PARTITION_COLUMNS` in `src/delta_io.py`, used by Bronze, Silver and Gold
+  - Verified counts — Bronze / Silver: 2024-01 = 2,964,624 / 2,926,210; 2024-02 = 3,007,526 / 2,966,005. Gold revenue: $80,340,114.34 / $80,978,467.98
+- **Working on today:** Data-quality checks module (`src/quality/`)
 - **Blocked on / questions:** _none_
 
 ## Session start prompt
