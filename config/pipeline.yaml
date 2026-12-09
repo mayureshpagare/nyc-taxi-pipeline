@@ -5,6 +5,7 @@ paths:
   silver: silver
   gold: gold
   smoke_test: _smoke
+  quality: quality
 
 source:
   name: nyc_tlc_yellow
@@ -22,6 +23,7 @@ tables:
   gold_hourly_demand: hourly_demand
   gold_fare_per_mile: fare_per_mile
   gold_routes: routes
+  quality_results: check_results
 
 silver:
   max_trip_minutes: 1440
@@ -31,4 +33,9 @@ silver:
 reference:
   dataset: reference
   zones_url: "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
+
+quality:
+  max_drop_pct: 5
+  max_row_change_pct: 30
+  revenue_tolerance_usd: 0.01
 
