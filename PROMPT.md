@@ -82,7 +82,9 @@ At the end of each stage, ask me 3–5 interview-style questions about what we b
   - Gold: `daily_borough`, `hourly_demand`, `fare_per_mile`, `routes`, reconciled to Silver before writing (`src/gold/`)
   - Shared idempotent write helper `write_month` + `PARTITION_COLUMNS` in `src/delta_io.py`, used by Bronze, Silver and Gold
   - Verified counts — Bronze / Silver: 2024-01 = 2,964,624 / 2,926,210; 2024-02 = 3,007,526 / 2,966,005. Gold revenue: $80,340,114.34 / $80,978,467.98
-- **Working on today:** Data-quality checks module (`src/quality/`)
+  - Data quality: independent cross-layer checks (`python -m src.quality`) — reconciliation landing→Bronze→Silver→Gold, revenue match, Silver expectations, zone coverage, drop rate, volume drift; results in `quality/check_results`, exit 1 on any error-level failure. 2024-01 and 2024-02: 9/9 pass
+  - Spark workers pinned to the venv Python (`PYSPARK_PYTHON` in `src/spark_session.py`)
+- **Working on today:** Airflow DAG (`orchestration/airflow/`)
 - **Blocked on / questions:** _none_
 
 ## Session start prompt
