@@ -4,11 +4,9 @@ Each check is a plain function: numbers or DataFrames in, one CheckResult out.
 No reads or writes here, so the same checks run locally, on Databricks and in the cloud.
 """
 
-from calendar import c
 from dataclasses import dataclass
 
-from pandas import DataFrame
-from pyspark.sql import Column
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
 from src.silver.transform import FLAG_COLUMNS
@@ -34,7 +32,7 @@ def _result(name:str,severity:str, passed:bool, observed:float, expected:float,d
     return CheckResult(name, severity, PASS if passed else FAIL, float(observed), float(expected), detail)
 
 
-def previous_month(year:int, month:int) -> int:
+def previous_month(year:int, month:int) -> tuple[int, int]:
     return (year, month - 1) if month > 1 else (year - 1, 12)
 
 def dropped_rows(rule_counts: DataFrame) -> int:
@@ -71,7 +69,7 @@ def _silver_expectations() -> dict[str, Column]:
 def silver_assertions(silver: DataFrame) -> CheckResult:
     counts = silver.agg(*[
         F.count_if(~F.coalesce(ok, F.lit(False))).alias(name)
-        for name, ok in _silver_expectations.items()
+        for name, ok in _silver_expectations().items()
     ]).first().asDict()
     broken = {name: n for name,n in counts.items() if n}
     total = sum(counts.values())
@@ -84,15 +82,15 @@ def zone_coverage(silver:DataFrame, zones:DataFrame) -> CheckResult:
         for column in ("pu_location_id", "do_location_id")
     }
     total = sum(missing.values())
-    return _result("zone_coverage", WARN, total == 0, total, 0, f"pickup = {missing['pu_location_id']} dropoff={missing['do_location_id']} not in lookup" + (" - refresh python -m src.ingest.zones, then python -m src.silver.zones" if total else ""))
+    return _result("zone_coverage", WARN, total == 0, total, 0, f"pickup={missing['pu_location_id']} dropoff={missing['do_location_id']} not in lookup" + (" - refresh python -m src.ingest.zones, then python -m src.silver.zones" if total else ""))
 
 def drop_rate(bronze_rows: int, dropped:int, max_pct:float) -> CheckResult:
     pct = 100.0* dropped / bronze_rows
-    return _result("drop_rate", WARN, pct == max_pct, pct, max_pct, f"{dropped} of {bronze_rows} rows dropped ({pct:.2f}%, limit {max_pct}%)")
+    return _result("drop_rate", WARN, pct <= max_pct, pct, max_pct, f"{dropped} of {bronze_rows} rows dropped ({pct:.2f}%, limit {max_pct}%)")
 
 def volume_drift(silver_rows:int, previous_rows:int, max_change_pct:float) -> CheckResult:
     if not previous_rows:
         return CheckResult("volume_drift", WARN, SKIPPED, None, None, "no previous month in Silver")
 
     change = 100.0 * (silver_rows - previous_rows) / previous_rows
-    return _result("volume_drift", WARN, abs(change)<= max_change_pct, change, max_change_pct, f"{silver_rows} vs {previous_rows} previous month ({change:.2f}% , limit +/-{max_change_pct}%)")
+    return _result("volume_drift", WARN, abs(change)<= max_change_pct, change, max_change_pct, f"{silver_rows} vs {previous_rows} previous month ({change:.2f}%, limit +/-{max_change_pct}%)")
