@@ -1,0 +1,6 @@
+# Only what src/ imports when the jobs run. Pins match the root requirements.txt.
+# Airflow itself comes from the base image (see Dockerfile).
+pyspark==4.2.0
+delta-spark==4.4.1
+pyyaml==6.0.3
+requests==2.34.2

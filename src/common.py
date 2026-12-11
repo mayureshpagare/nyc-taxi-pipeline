@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 import yaml
 
@@ -11,3 +12,7 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
 def layer_path(config: dict, layer:str) -> Path:
     paths = config["paths"]
     return PROJECT_ROOT / paths["lake_root"] / paths[layer]
+
+def target_month(run_date:date, lag_months: int) -> tuple[int,int]:
+    index = run_date.year * 12 + (run_date.month - 1) - lag_months
+    return index // 12, index % 12 + 1

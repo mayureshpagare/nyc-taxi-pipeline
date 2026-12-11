@@ -2,7 +2,6 @@ import logging
 from logging import config
 import sys
 
-from pandas import date_range
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 

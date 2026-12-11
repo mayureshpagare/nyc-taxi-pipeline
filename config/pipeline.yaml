@@ -39,3 +39,5 @@ quality:
   max_row_change_pct: 30
   revenue_tolerance_usd: 0.01
 
+orchestration:
+  publish_lag_months: 2
