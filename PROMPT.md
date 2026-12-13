@@ -83,8 +83,10 @@ At the end of each stage, ask me 3–5 interview-style questions about what we b
   - Shared idempotent write helper `write_month` + `PARTITION_COLUMNS` in `src/delta_io.py`, used by Bronze, Silver and Gold
   - Verified counts — Bronze / Silver: 2024-01 = 2,964,624 / 2,926,210; 2024-02 = 3,007,526 / 2,966,005. Gold revenue: $80,340,114.34 / $80,978,467.98
   - Data quality: independent cross-layer checks (`python -m src.quality`) — reconciliation landing→Bronze→Silver→Gold, revenue match, Silver expectations, zone coverage, drop rate, volume drift; results in `quality/check_results`, exit 1 on any error-level failure. 2024-01 and 2024-02: 9/9 pass
-  - Spark workers pinned to the venv Python (`PYSPARK_PYTHON` in `src/spark_session.py`)
-- **Working on today:** Airflow DAG (`orchestration/airflow/`)
+  - Spark workers pinned to the venv Python (`PYSPARK_PYTHON` in `src/spark_session.py`); driver heap 4g (`SPARK_DRIVER_MEMORY` overrides)
+  - Airflow DAG (`orchestration/airflow/`): Airflow 3.1.3 in Docker (Postgres + LocalExecutor), repo bind-mounted at `/opt/project`. `nyc_taxi_monthly` (resolve_month → ingest → bronze → silver → gold → quality; schedule on the 5th, run date minus `publish_lag_months`; manual `year`/`month` params) and `nyc_taxi_zones`. Verified: 2024-01 and 2024-02 via Airflow match the manual runs (Feb volume drift +1.36%); scheduled run loaded 2026-10 (4,366,094 / 4,347,799, all checks pass)
+  - Bronze schema evolution: `write_month(..., merge_schema=True)` only in Bronze, for 2025+ columns `cbd_congestion_fee`, `request_source`
+- **Working on today:** Dashboard (DuckDB + Metabase/Streamlit over the Gold tables)
 - **Blocked on / questions:** _none_
 
 ## Session start prompt

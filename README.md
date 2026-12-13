@@ -28,7 +28,7 @@ flowchart LR
 | Layer | Purpose | Key rules |
 |---|---|---|
 | **Landing** | Raw files exactly as downloaded | Stored as `yellow/yyyy/mm/`; written atomically, skipped if already present |
-| **Bronze** | Replayable raw history in Delta | No business logic; adds `_ingested_at`, `_source_file`; one partition per source month (`_source_year`, `_source_month`), replaced on re-run with `replaceWhere` |
+| **Bronze** | Replayable raw history in Delta | No business logic; adds `_ingested_at`, `_source_file`; one partition per source month (`_source_year`, `_source_month`), replaced on re-run with `replaceWhere`; open to new source columns (additive schema evolution) |
 | **Silver** | Trustworthy, analysis-ready trips | snake_case schema, logged drop rules and quality flags (zero distance, suspect duration, suspect distance), dedupe, `trip_duration_min`, pickup/dropoff borough and zone via a left join to TLC's zone lookup |
 | **Gold** | Answers to business questions | Four tables per month: `daily_borough` (trips, revenue), `hourly_demand` (day of week × hour), `fare_per_mile` (by borough), `routes` (zone → zone, ranked). Reconciled to Silver before writing |
 
@@ -56,7 +56,7 @@ What changed between environments, and why, is documented in [`docs/environment-
 ├── PROMPT.md                     # Instructions for an AI pair-programmer
 ├── requirements.txt
 ├── config/
-│   └── pipeline.yaml             # Paths, months to process, source URLs
+│   └── pipeline.yaml             # Paths, table names, source URLs, rule and quality limits, publish lag
 ├── src/
 │   ├── common.py                 # Project root, config loading, layer paths
 │   ├── spark_session.py          # Local SparkSession with Delta enabled
@@ -70,7 +70,11 @@ What changed between environments, and why, is documented in [`docs/environment-
 │   ├── gold/                     # Silver → four aggregate tables + reconciliation checks
 │   └── quality/                  # Independent cross-layer checks → check_results table
 ├── orchestration/
-│   └── airflow/dags/             # Local DAG
+│   └── airflow/
+│       ├── Dockerfile            # Airflow 3 image + Java 17 + pipeline packages
+│       ├── docker-compose.yaml   # Postgres, api-server, scheduler, dag-processor (LocalExecutor)
+│       ├── requirements.txt      # Packages the pipeline needs inside the container
+│       └── dags/                 # nyc_taxi_monthly (per month), nyc_taxi_zones (reference data)
 ├── databricks/                   # Stage 2 notebooks + job definition
 ├── cloud/                        # Stage 3 pipeline definitions
 ├── dashboard/
@@ -120,9 +124,23 @@ python -m src.quality --year 2024 --month 1   # cross-layer checks; exits 1 on a
 
 ```bash
 cd orchestration/airflow
-docker compose up -d
-# Open the Airflow UI, enable the DAG, and backfill the months you want
+# one-time: create .env (git-ignored) with AIRFLOW_UID=50000, POSTGRES_PASSWORD and AIRFLOW_JWT_SECRET
+#   generate secrets with: python -c "import secrets; print(secrets.token_urlsafe(32))"
+docker compose up -d --build
+# Open http://localhost:8080
 ```
+
+1. Unpause and trigger `nyc_taxi_zones` once (zone lookup → Silver zones table).
+2. Unpause `nyc_taxi_monthly`. It runs `resolve_month → ingest → bronze → silver → gold → quality`, each task being the same `python -m src.<stage>` command as above. The repo is bind-mounted into the containers, so code changes apply on the next run without a rebuild.
+3. To load a specific month, trigger it with params `{"year": 2024, "month": 2}`.
+
+**How the DAG picks the month.** The schedule runs on the 5th of each month. TLC publishes about two months late, so a scheduled run processes the run date minus `orchestration.publish_lag_months` (a run on 5 December loads October). Manual params override this. `catchup` is off and `max_active_runs` is 1, so Spark jobs never compete for memory. A failing stage exits non-zero, Airflow marks the task failed, and downstream stages don't run.
+
+**Lessons from the first runs:**
+
+- **Schema drift:** 2025+ files add `cbd_congestion_fee` and `request_source`. Bronze accepts new columns (`mergeSchema`, additive only, so a type change still fails) and older months read them as null. Silver selects its columns explicitly, so its schema doesn't change.
+- **Memory:** a 4.4 M-row month ran out of Spark's default 1 GB heap. `spark.driver.memory` is now 4g, overridable with `SPARK_DRIVER_MEMORY`.
+- **Slow network builds:** Java is copied from the `eclipse-temurin` image instead of apt, and PySpark can be installed from a local wheel in `orchestration/airflow/wheels/` (git-ignored).
 
 ---
 
@@ -134,6 +152,9 @@ Row counts reconciled between layers (each run fails if they differ):
 |---|---|---|---|---|---|
 | 2024-01 | 2,964,624 | 2,964,624 | 2,926,210 | 2,926,210 | $80,340,114.34 |
 | 2024-02 | 3,007,526 | 3,007,526 | 2,966,005 | 2,966,005 | $80,978,467.98 |
+| 2026-10 | 4,366,094 | 4,366,094 | 4,347,799 | 4,347,799 | $139,975,373.31 |
+
+2024-01 and 2024-02 were run both by hand and through Airflow with identical results; 2026-10 was loaded by Airflow's scheduled run.
 
 Silver-layer rules for January 2024, applied in this order. A row that breaks several rules is counted under the first one. Counts come from the `silver/_rule_counts` metrics table, which each run writes.
 
@@ -194,7 +215,7 @@ _Dashboard screenshots and key findings will go here._
   - [x] Silver (rules, flags, zone lookup)
   - [x] Gold (daily borough, hourly demand, fare per mile, routes)
   - [x] Data-quality checks (independent cross-layer audit, errors vs warnings)
-  - [ ] Airflow DAG
+  - [x] Airflow DAG (Docker, monthly schedule with publication lag, manual month params)
   - [ ] Dashboard
 - [ ] **Stage 2 — Databricks Free Edition:** Unity Catalog tables, Databricks Job, quality checks
 - [ ] **Stage 3 — Cloud sprint:** cloud ingestion, Spark layers, evidence captured, resources torn down
