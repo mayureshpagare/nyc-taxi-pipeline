@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG
 
+PROJECT_ROOT = "/opt/project"
+
 with DAG(
     dag_id="nyc_taxi_zones",
     schedule=None,
@@ -18,7 +20,7 @@ with DAG(
         retry_delay=timedelta(minutes=5),
     )
     silver_zones = BashOperator(
-        task_id="silverr_zones",
+        task_id="silver_zones",
         bash_command="python -m src.silver.zones",
         cwd=PROJECT_ROOT
     )
