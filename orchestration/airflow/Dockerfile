@@ -14,3 +14,6 @@ COPY wheels/ /wheels/
 RUN pip install --no-cache-dir --retries 10 --timeout 60 \
     --find-links /wheels \
     "apache-airflow==${AIRFLOW_VERSION}" -r /requirements.txt
+
+RUN SPARK_HOME="$(python -c 'import os, pyspark; print(os.path.dirname(pyspark.__file__))')" \
+    && chmod a+x "$SPARK_HOME"/bin/* "$SPARK_HOME"/sbin/*

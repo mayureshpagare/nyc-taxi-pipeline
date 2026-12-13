@@ -15,7 +15,6 @@ from src.spark_session import get_spark
 
 log = logging.getLogger("gold")
 
-REVENUE_TOLERANCE_USD = 0.01
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build one month of Gold aggregates from silver")
@@ -26,7 +25,7 @@ def parse_args() -> argparse.Namespace:
 def null_key_count(df:DataFrame, keys:list[str]) -> int:
     return df.where(" OR ".join(f"{key} IS NULL" for key in keys)).count()
 
-def check_tables(silver_rows:int, silver_revenue:float, tables:dict[str, DataFrame]) -> list[str]:
+def check_tables(silver_rows:int, silver_revenue:float, tables:dict[str, DataFrame], tolerance_usd:float) -> list[str]:
     failures = []
     for name in ("daily_borough", "hourly_demand"):
         trips = tables[name].agg(F.sum("trips")).first()[0]
@@ -34,7 +33,7 @@ def check_tables(silver_rows:int, silver_revenue:float, tables:dict[str, DataFra
             failures.append(f"{name}: sum(trips)={trips} but Silver has {silver_rows} rows")
 
     revenue = tables["daily_borough"].agg(F.sum("revenue_usd")).first()[0]
-    if abs(revenue - silver_revenue) > REVENUE_TOLERANCE_USD:
+    if abs(revenue - silver_revenue) > tolerance_usd:
         failures.append(f"daily_borough: revenue {revenue:.2f} != Silver {silver_revenue:.2f}")
 
     keys = {
@@ -72,7 +71,7 @@ def main() -> int:
             "routes": routes(silver)
         }
 
-        failures = check_tables(totals["rows"], totals["revenue"], tables)
+        failures = check_tables(totals["rows"], totals["revenue"], tables, config["quality"]["revenue_tolerance_usd"])
         if failures:
             for failure in failures:
                 log.error("Check failed: %s",failure)

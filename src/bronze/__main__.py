@@ -4,6 +4,8 @@ import argparse
 import logging
 import sys
 
+from delta import DeltaTable
+
 from src.bronze.transform import add_ingestion_metadata, month_predicate
 from src.common import layer_path, load_config
 from src.delta_io import write_month
@@ -36,11 +38,17 @@ def main() -> int:
     spark = get_spark("bronze")
     try:
         raw = spark.read.parquet(str(landing_file))
+        table_path = str(bronze_table)
+        if DeltaTable.isDeltaTable(spark, table_path):
+            known = set(spark.read.format("delta").load(table_path).columns)
+            added = [c for c in raw.columns if c not in known]
+            if added:
+                log.warning("Schema Drift: new source columns %s will be added to Bronze", added)
         source_rows = raw.count()
 
         bronze = add_ingestion_metadata(raw, landing_file.name, args.year, args.month)
 
-        write_month(bronze, bronze_table, predicate)
+        write_month(bronze, bronze_table, predicate, merge_schema=True)
 
         bronze_rows = spark.read.format("delta").load(str(bronze_table)).where(predicate).count()
         if bronze_rows != source_rows:
