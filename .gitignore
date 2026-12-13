@@ -9,3 +9,4 @@ metastore_db/
 test.py
 test.ipynb
 .vscode/
+orchestration/airflow/wheels/
