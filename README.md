@@ -78,9 +78,11 @@ What changed between environments, and why, is documented in [`docs/environment-
 ├── databricks/                   # Stage 2 notebooks + job definition
 ├── cloud/                        # Stage 3 pipeline definitions
 ├── dashboard/
+│   ├── queries.py                # DuckDB views over Gold + check_results (no UI code)
+│   └── app.py                    # Streamlit UI: month picker, KPIs, charts, quality banner
 ├── docs/
 │   ├── environment-comparison.md
-│   └── screenshots/
+│   └── dashboard.png             # Dashboard screenshot (2024-01)
 └── data/                         # Git-ignored: landing/, bronze/, silver/, gold/, quality/
 ```
 
@@ -142,6 +144,14 @@ docker compose up -d --build
 - **Memory:** a 4.4 M-row month ran out of Spark's default 1 GB heap. `spark.driver.memory` is now 4g, overridable with `SPARK_DRIVER_MEMORY`.
 - **Slow network builds:** Java is copied from the `eclipse-temurin` image instead of apt, and PySpark can be installed from a local wheel in `orchestration/airflow/wheels/` (git-ignored).
 
+### Open the dashboard
+
+```bash
+# from the project root, venv active ("python -m" puts the project root on the import path)
+python -m streamlit run dashboard/app.py
+# Open http://localhost:8501
+```
+
 ---
 
 ## Data quality
@@ -152,9 +162,10 @@ Row counts reconciled between layers (each run fails if they differ):
 |---|---|---|---|---|---|
 | 2024-01 | 2,964,624 | 2,964,624 | 2,926,210 | 2,926,210 | $80,340,114.34 |
 | 2024-02 | 3,007,526 | 3,007,526 | 2,966,005 | 2,966,005 | $80,978,467.98 |
+| 2024-03 | 3,582,628 | 3,582,628 | 3,522,732 | 3,522,732 | $98,291,190.99 |
 | 2026-10 | 4,366,094 | 4,366,094 | 4,347,799 | 4,347,799 | $139,975,373.31 |
 
-2024-01 and 2024-02 were run both by hand and through Airflow with identical results; 2026-10 was loaded by Airflow's scheduled run.
+2024-01 and 2024-02 were run both by hand and through Airflow with identical results; 2024-03 was triggered manually in Airflow (+18.77% trips on February, inside the ±30% drift limit); 2026-10 was loaded by Airflow's scheduled run.
 
 Silver-layer rules for January 2024, applied in this order. A row that breaks several rules is counted under the first one. Counts come from the `silver/_rule_counts` metrics table, which each run writes.
 
@@ -202,13 +213,21 @@ Zone coverage is a warning rather than an error because Silver keeps unmatched z
 
 ## Results
 
-_Dashboard screenshots and key findings will go here._
+![Dashboard for January 2024](docs/dashboard.png)
+
+The dashboard (Streamlit) reads only the Gold tables and `check_results`, through DuckDB's `delta_scan`. DuckDB runs inside the Python process, with no JVM or cluster, so each click is a query of a few milliseconds over a few thousand pre-aggregated rows. Spark stays for the heavy batch transforms. Each query reads the latest committed Delta version, so a month that Airflow is rewriting never shows half-written. The banner at the top shows whether the selected month passed every error-level quality check, so a suspect month can't look trustworthy.
+
+**Key findings (January 2024):**
+
+- **Yellow taxis are a Manhattan service.** 89.4% of pickups are in Manhattan and 9.1% in Queens, mostly the JFK and LaGuardia airports. The other boroughs together are about 1.5%.
+- **Demand follows the evening commute.** The busiest hour is Wednesday 18:00 (37,454 trips in the month) and the quietest is Tuesday 03:00 (921), a 40× swing. Hours are New York local time, because TLC timestamps carry no time zone. The quietest days were Sunday 7 January (66,551 trips) and Monday 15 January, Martin Luther King Jr. Day.
+- **Manhattan costs the most per mile.** $6.46 per mile against $4.68 in Brooklyn and $4.13 in Queens. Short trips in slow traffic still pay the time-based part of the fare, so the cost per mile rises. Newark Airport (EWR) shows $20.09, but that is from only 42 trips. The chart's tooltip shows the trip count behind each bar so a small sample isn't mistaken for a pattern.
 
 ---
 
 ## Progress
 
-- [ ] **Stage 1 — Local build:** ingestion, medallion layers, Airflow DAG, dashboard
+- [x] **Stage 1 — Local build:** ingestion, medallion layers, Airflow DAG, dashboard
   - [x] Environment + Delta smoke test
   - [x] Ingest to landing
   - [x] Bronze
@@ -216,7 +235,7 @@ _Dashboard screenshots and key findings will go here._
   - [x] Gold (daily borough, hourly demand, fare per mile, routes)
   - [x] Data-quality checks (independent cross-layer audit, errors vs warnings)
   - [x] Airflow DAG (Docker, monthly schedule with publication lag, manual month params)
-  - [ ] Dashboard
+  - [x] Dashboard (Streamlit + DuckDB over Gold, quality banner)
 - [ ] **Stage 2 — Databricks Free Edition:** Unity Catalog tables, Databricks Job, quality checks
 - [ ] **Stage 3 — Cloud sprint:** cloud ingestion, Spark layers, evidence captured, resources torn down
 - [ ] Environment comparison written up
