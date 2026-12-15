@@ -73,7 +73,7 @@ At the end of each stage, ask me 3–5 interview-style questions about what we b
 
 > Update this section at the start of each session.
 
-- **Stage:** 1 — Local build
+- **Stage:** 2 — Databricks Free Edition (Stage 1 — Local build is complete)
 - **Done:**
   - Environment setup, config (`config/pipeline.yaml`), Delta smoke test (`src/smoke_test.py`)
   - Ingest: monthly trip files + zone lookup CSV (`src/ingest/`)
@@ -82,11 +82,13 @@ At the end of each stage, ask me 3–5 interview-style questions about what we b
   - Gold: `daily_borough`, `hourly_demand`, `fare_per_mile`, `routes`, reconciled to Silver before writing (`src/gold/`)
   - Shared idempotent write helper `write_month` + `PARTITION_COLUMNS` in `src/delta_io.py`, used by Bronze, Silver and Gold
   - Verified counts — Bronze / Silver: 2024-01 = 2,964,624 / 2,926,210; 2024-02 = 3,007,526 / 2,966,005. Gold revenue: $80,340,114.34 / $80,978,467.98
-  - Data quality: independent cross-layer checks (`python -m src.quality`) — reconciliation landing→Bronze→Silver→Gold, revenue match, Silver expectations, zone coverage, drop rate, volume drift; results in `quality/check_results`, exit 1 on any error-level failure. 2024-01 and 2024-02: 9/9 pass
+  - Data quality: independent cross-layer checks (`python -m src.quality`) — reconciliation landing→Bronze→Silver→Gold, revenue match, Silver expectations, zone coverage, drop rate, volume drift; results in `quality/check_results`, exit 1 on any error-level failure. No failed checks for any loaded month (volume drift is skipped for 2024-01 and 2026-10, which have no previous month)
   - Spark workers pinned to the venv Python (`PYSPARK_PYTHON` in `src/spark_session.py`); driver heap 4g (`SPARK_DRIVER_MEMORY` overrides)
-  - Airflow DAG (`orchestration/airflow/`): Airflow 3.1.3 in Docker (Postgres + LocalExecutor), repo bind-mounted at `/opt/project`. `nyc_taxi_monthly` (resolve_month → ingest → bronze → silver → gold → quality; schedule on the 5th, run date minus `publish_lag_months`; manual `year`/`month` params) and `nyc_taxi_zones`. Verified: 2024-01 and 2024-02 via Airflow match the manual runs (Feb volume drift +1.36%); scheduled run loaded 2026-10 (4,366,094 / 4,347,799, all checks pass)
+  - Airflow DAG (`orchestration/airflow/`): Airflow 3.1.3 in Docker (Postgres + LocalExecutor), repo bind-mounted at `/opt/project`. `nyc_taxi_monthly` (resolve_month → ingest → bronze → silver → gold → quality; schedule on the 5th, run date minus `publish_lag_months`; manual `year`/`month` params) and `nyc_taxi_zones`. Verified: 2024-01 and 2024-02 via Airflow match the manual runs (Feb volume drift +1.36%); scheduled run loaded 2026-10 (4,366,094 / 4,347,799, no failed checks); 2024-03 loaded with manual params (3,582,628 / 3,522,732, Gold revenue $98,291,190.99)
   - Bronze schema evolution: `write_month(..., merge_schema=True)` only in Bronze, for 2025+ columns `cbd_congestion_fee`, `request_source`
-- **Working on today:** Dashboard (DuckDB + Metabase/Streamlit over the Gold tables)
+  - Dashboard (`dashboard/`): Streamlit UI over DuckDB `delta_scan` views of Gold and `check_results`; month picker, KPIs, charts, quality banner. Screenshot and January 2024 findings are in the README
+  - Stage 1 interview round done. Revisit: guards before a write vs the audit after it, errors vs warnings, re-running downstream layers after a Silver fix, Spark vs DuckDB
+- **Working on today:** Stage 2 kickoff — Databricks Free Edition: Unity Catalog schemas per layer, then port the jobs
 - **Blocked on / questions:** _none_
 
 ## Session start prompt
