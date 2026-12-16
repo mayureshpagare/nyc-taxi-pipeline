@@ -1,12 +1,13 @@
+import argparse
 import logging
-from logging import config
 import sys
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from src.common import layer_path, load_config
-from src.spark_session import get_spark
+from src.common import add_env_argument, layer_path, load_config
+from src.delta_io import overwrite_table, read_table, table_ref
+from src.spark_session import get_spark, stop_spark
 
 log = logging.getLogger("silver.zones")
 
@@ -47,30 +48,33 @@ def add_zone_names(trips:DataFrame, zones: DataFrame) -> DataFrame:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    config = load_config()
+    parser= argparse.ArgumentParser()
+    add_env_argument(parser)
+    args = parser.parse_args()
+    config = load_config(args.env)
     reference = config["reference"]
     csv_path = layer_path(config, "landing") / reference["dataset"] / reference["zones_url"].rsplit("/",1)[-1]
-    zones_table = str(layer_path(config,"silver") / config["tables"]["silver_zones"])
+    zones_table = table_ref(config, "silver", "silver_zones")
 
     if not csv_path.exists():
         log.error("Zone lookup not found: %s - run: python -m src.ingest.zones", csv_path)
         return 2
 
-    spark = get_spark("silver_zones")
+    spark = get_spark("silver_zones",config)
     try:
         raw = spark.read.csv(str(csv_path),header=True,schema = ZONES_CSV_SCHEMA, mode="FAILFAST")
         zones = standardise_zones(raw)
         assert_unique_key(zones)
 
-        zones.write.format("delta").mode("overwrite").save(zones_table)
+        overwrite_table(zones, zones_table)
 
-        log.info("Zones OK: %s rows -> %s", spark.read.format("delta").load(zones_table).count(), zones_table)
+        log.info("Zones OK: %s rows -> %s", read_table(spark, zones_table).count(), zones_table)
         return 0
     except ValueError as err:
         log.error("%s",err)
         return 1
     finally:
-        spark.stop()
+        stop_spark(spark, config)
 
 if __name__ == "__main__":
     sys.exit(main())

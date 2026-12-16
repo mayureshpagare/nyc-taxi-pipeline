@@ -41,3 +41,5 @@ quality:
 
 orchestration:
   publish_lag_months: 2
+
+storage: path

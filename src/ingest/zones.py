@@ -4,7 +4,7 @@ import sys
 
 import requests
 
-from src.common import layer_path, load_config
+from src.common import add_env_argument, layer_path, load_config
 from src.ingest.download import download_file
 
 log = logging.getLogger("ingest.zones")
@@ -13,9 +13,10 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description="Download the TLC Taxi-Zone Lookup CSV")
     parser.add_argument("--force", action="store_true", help="Re-Download even if the file exists")
+    add_env_argument(parser)
     args = parser.parse_args()
 
-    config = load_config()
+    config = load_config(args.env)
     reference = config["reference"]
     url = reference["zones_url"]
     target = layer_path(config, "landing") / reference["dataset"] / url.rsplit("/",1)[-1]

@@ -8,8 +8,8 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from src.bronze.transform import month_predicate
-from src.common import layer_path, load_config
-from src.delta_io import write_month
+from src.common import add_env_argument, layer_path, load_config
+from src.delta_io import read_table, table_exists, table_ref, write_month
 from src.silver.zones import add_zone_names, assert_unique_key
 from src.silver.transform import (
     DROP_REASON,
@@ -23,7 +23,7 @@ from src.silver.transform import (
     standardise
 )
 
-from src.spark_session import get_spark
+from src.spark_session import cache_if_local, get_spark, stop_spark
 
 log = logging.getLogger("silver")
 
@@ -31,6 +31,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Clean one month of Bronze into Silver Delta table")
     parser.add_argument("--year", type=int, required=True)
     parser.add_argument("--month", type=int, required= True, choices=range(1,13))
+    add_env_argument(parser)
     return parser.parse_args()
 
 def rule_counts_frame(spark:SparkSession, dropped:dict, flagged:dict, bronze_rows:int, year:int, month:int) -> DataFrame:
@@ -47,27 +48,25 @@ def rule_counts_frame(spark:SparkSession, dropped:dict, flagged:dict, bronze_row
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format = "%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = parse_args()
-    config = load_config()
-    tables = config["tables"]
+    config = load_config(args.env)
     silver_config = config["silver"]
 
-    bronze_table = str(layer_path(config, "bronze") / tables["bronze"])
-    silver_table = str(layer_path(config, "silver") / tables["silver"])
-    counts_table = str(layer_path(config, "silver") / tables["silver_rule_counts"]) 
-    zones_table = layer_path(config, "silver") / tables["silver_zones"]
+    bronze_table = table_ref(config, "bronze", "bronze")
+    silver_table = table_ref(config, "silver", "silver")
+    counts_table = table_ref(config, "silver", "silver_rule_counts") 
+    zones_table = table_ref(config, "silver", "silver_zones")
     predicate = month_predicate(args.year, args.month)
 
-    if not (zones_table / "_delta_log").exists():
-        log.error("Zones table not found : %s - run: python -m src.ingest.zones, then python -m src.silver.zones",zones_table)
-        return 2
-
-    spark = get_spark("silver")
+    spark = get_spark("silver",config)
     try:
-        zones = spark.read.format("delta").load(str(zones_table))
+        if not table_exists(spark, zones_table):
+            log.error("Zones table not found : %s - run: python -m src.ingest.zones then python -m src.silver.zones", zones_table)
+            return 2
+        zones = read_table(spark, zones_table)
         assert_unique_key(zones)
-        bronze = spark.read.format("delta").load(bronze_table).where(predicate)
+        bronze = read_table(spark, bronze_table).where(predicate)
 
-        labelled = flag_invalid_rows(standardise(bronze)).cache()
+        labelled = cache_if_local(flag_invalid_rows(standardise(bronze)), config)
         bronze_rows = labelled.count()
         if bronze_rows == 0:
             log.error("No Bronze rows for %s - run: python -m src.bronze --year %s --month %s",predicate, args.year, args.month)
@@ -115,7 +114,7 @@ def main() -> int:
         write_month(silver,silver_table,predicate)
         write_month(rule_counts_frame(spark, dropped, flagged ,bronze_rows, args.year, args.month), counts_table, predicate)
 
-        written = spark.read.format("delta").load(silver_table).where(predicate)
+        written = read_table(spark, silver_table).where(predicate)
 
         checks = written.agg(
             F.count("*").alias("rows"),
@@ -133,7 +132,7 @@ def main() -> int:
         log.info("Silver %s-%02d OK: bronze=%s silver=%s dropped = %s",args.year,args.month,bronze_rows,silver_rows, total_dropped)
         return 0
     finally:
-        spark.stop()
+        stop_spark(spark, config)
 
 
 if __name__ == "__main__":

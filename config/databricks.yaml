@@ -1,0 +1,5 @@
+storage: catalog
+catalog: workspace
+
+paths:
+  landing: /Volumes/workspace/landing/files

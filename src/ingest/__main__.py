@@ -7,7 +7,7 @@ from datetime import date
 
 import requests
 
-from src.common import layer_path, load_config
+from src.common import add_env_argument, layer_path, load_config
 from src.ingest.download import build_url, download_file, landing_file_path
 
 log = logging.getLogger("ingest")
@@ -17,6 +17,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--year",type=int, required=True)
     parser.add_argument("--month",type=int, required=True,choices=range(1,13))
     parser.add_argument("--force",action="store_true",help="Re-download even if the file exists")
+    add_env_argument(parser)
     return parser.parse_args()
 
 def validate_period(year:int, month:int, first_year:int)-> None:
@@ -28,7 +29,7 @@ def validate_period(year:int, month:int, first_year:int)-> None:
 def main() -> int:
     logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = parse_args()
-    config = load_config()
+    config = load_config(args.env)
     source = config["source"]
 
     try:

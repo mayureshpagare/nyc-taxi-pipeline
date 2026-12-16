@@ -6,18 +6,17 @@ they agree NOW, not just at the moment each layer was written.
 
 import argparse
 import logging
-from pathlib import Path
 import sys
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from src.bronze.transform import month_predicate
-from src.common import layer_path, load_config
-from src.delta_io import write_month
+from src.common import add_env_argument, layer_path, load_config
+from src.delta_io import TableRef, read_table, table_exists, table_ref, write_month
 from src.ingest.download import build_url, landing_file_path
 from src.quality.checks import ERROR, WARN, FAIL, CheckResult, bronze_to_silver, drop_rate, dropped_rows, gold_revenue, gold_trips, landing_to_bronze, previous_month, silver_assertions, volume_drift, zone_coverage
-from src.spark_session import get_spark
+from src.spark_session import cache_if_local, get_spark, stop_spark
 
 log = logging.getLogger("quality")
 
@@ -30,13 +29,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run cross-layer data-quality checks for one month")
     parser.add_argument("--year", type=int, required=True)
     parser.add_argument("--month", type=int, required=True, choices=range(1,13))
+    add_env_argument(parser)
     return parser.parse_args()
 
-def delta_exists(path: Path) -> bool:
-    return (path / "_delta_log").exists()
 
-def read_month(spark:SparkSession, path: Path,predicate:str) -> DataFrame:
-    return spark.read.format("delta").load(str(path)).where(predicate)
+def read_month(spark:SparkSession, ref: TableRef,predicate:str) -> DataFrame:
+    return read_table(spark, ref).where(predicate)
 
 def results_frame(spark: SparkSession, results:list[CheckResult], year: int, month:int) -> DataFrame:
     rows = [
@@ -48,43 +46,40 @@ def results_frame(spark: SparkSession, results:list[CheckResult], year: int, mon
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = parse_args()
-    config = load_config()
-    tables = config["tables"]
+    config = load_config(args.env)
     limits = config["quality"]
     source = config["source"]
 
     url = build_url(source["url_template"], args.year, args.month)
     landing_file = landing_file_path(layer_path(config, "landing"), source["dataset"], args.year, args.month, url)
-    silver_root = layer_path(config, "silver")
-    gold_root = layer_path(config, "gold")
-    paths = {
-        "bronze": layer_path(config, "bronze") / tables["bronze"],
-        "silver": silver_root / tables["silver"],
-        "rule_counts": silver_root / tables["silver_rule_counts"],
-        "zones": silver_root / tables["silver_zones"],
-        "daily_borough": gold_root / tables["gold_daily_borough"],
-        "hourly_demand": gold_root / tables["gold_hourly_demand"],
+    
+    refs = {
+        "bronze": table_ref(config, "bronze", "bronze"),
+        "silver": table_ref(config, "silver", "silver"),
+        "rule_counts": table_ref(config, "silver", "silver_rule_counts"),
+        "zones": table_ref(config, "silver", "silver_zones"),
+        "daily_borough": table_ref(config, "gold", "gold_daily_borough"),
+        "hourly_demand": table_ref(config, "gold", "gold_hourly_demand"),
     }
 
-    results_table = layer_path(config, "quality") / tables["quality_results"]
+    results_table = table_ref(config, "quality", "quality_results")
     predicate = month_predicate(args.year, args.month)
 
-    missing = [name for name, path in paths.items() if not delta_exists(path)]
-    if not landing_file.exists():
-        missing.insert(0, "landing")
-    if missing:
-        log.error("Missing: %s - run the pipeline for %s-%02d first", missing, args.year, args.month)
-        return 2
-
-    spark = get_spark("quality")
+    spark = get_spark("quality",config)
     try:
-        silver = read_month(spark, paths["silver"], predicate).cache()
+        missing = [name for name, ref in refs.items() if not table_exists(spark, ref)]
+        if not landing_file.exists():
+            missing.insert(0, "landing")
+        if missing:
+            log.error("Missing: %s - run the pipeline for %s-%02d first", missing, args.year, args.month)
+            return 2
+        silver = cache_if_local(read_month(spark, refs["silver"], predicate),config)
         silver_totals = silver.agg(F.count("*").alias("rows"), F.sum("total_amount").alias("revenue")).first()
         silver_rows = silver_totals["rows"]
-        bronze_rows = read_month(spark, paths["bronze"], predicate).count()
-        rule_counts = read_month(spark, paths["rule_counts"], predicate)
-        daily_borough = read_month(spark, paths["daily_borough"], predicate)
-        hourly_demand = read_month(spark, paths["hourly_demand"], predicate)
+        bronze_rows = read_month(spark, refs["bronze"], predicate).count()
+        rule_counts = read_month(spark, refs["rule_counts"], predicate)
+        daily_borough = read_month(spark, refs["daily_borough"], predicate)
+        hourly_demand = read_month(spark, refs["hourly_demand"], predicate)
 
         rows_counts = {
             "bronze": bronze_rows,
@@ -99,8 +94,8 @@ def main() -> int:
             return 2
         landing_rows = spark.read.parquet(str(landing_file)).count()
         dropped = dropped_rows(rule_counts)
-        previous_rows = read_month(spark, paths["silver"], month_predicate(*previous_month(args.year, args.month))).count()
-        zones = spark.read.format("delta").load(str(paths["zones"]))
+        previous_rows = read_month(spark, refs["silver"], month_predicate(*previous_month(args.year, args.month))).count()
+        zones = read_table(spark, refs["zones"])
 
         results = [
             landing_to_bronze(landing_rows, bronze_rows),
@@ -130,7 +125,7 @@ def main() -> int:
         log.info("Quality %s-%02d OK: %s checks, %s warning(s)",args.year, args.month, len(results), warnings)
         return 0
     finally:
-        spark.stop()
+        stop_spark(spark, config)
 
 
 if __name__ == "__main__":
