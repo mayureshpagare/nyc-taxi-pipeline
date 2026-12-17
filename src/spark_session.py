@@ -1,7 +1,6 @@
 import os
 import sys
 
-from delta import configure_spark_with_delta_pip
 from pyspark.sql import DataFrame, SparkSession
 
 DEFAULT_DRIVER_MEMORY = '4g'
@@ -14,6 +13,9 @@ def get_spark(app_name:str, config:dict) -> SparkSession:
         spark = SparkSession.builder.getOrCreate()
         spark.conf.set("spark.sql.session.timeZone", "UTC")
         return spark
+
+    from delta import configure_spark_with_delta_pip
+
 
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)

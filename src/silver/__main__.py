@@ -8,7 +8,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from src.bronze.transform import month_predicate
-from src.common import add_env_argument, layer_path, load_config
+from src.common import add_env_argument, load_config
 from src.delta_io import read_table, table_exists, table_ref, write_month
 from src.silver.zones import add_zone_names, assert_unique_key
 from src.silver.transform import (

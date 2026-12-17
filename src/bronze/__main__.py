@@ -4,8 +4,6 @@ import argparse
 import logging
 import sys
 
-from delta import DeltaTable
-
 from src.bronze.transform import add_ingestion_metadata, month_predicate
 from src.common import add_env_argument, layer_path, load_config
 from src.delta_io import read_table, table_exists, table_ref, write_month

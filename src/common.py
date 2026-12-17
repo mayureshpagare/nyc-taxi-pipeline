@@ -5,7 +5,7 @@ import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = PROJECT_ROOT / "config" 
-ENVIROMENTS = ("local", "databricks")
+ENVIRONMENTS = ("local", "databricks")
 
 def _read_yaml(path: Path) -> dict:
     with open(path, encoding="utf-8") as f:
@@ -23,15 +23,15 @@ def merge_config(base: dict, overrides: dict) -> dict:
     return merged
 
 def load_config(env: str = "local") -> dict:
-    if env not in ENVIROMENTS:
-        raise ValueError(f"Unknown environment {env!r}; expected one of {ENVIROMENTS}")
+    if env not in ENVIRONMENTS:
+        raise ValueError(f"Unknown environment {env!r}; expected one of {ENVIRONMENTS}")
     config = _read_yaml(CONFIG_DIR / "pipeline.yaml")
     if env != "local":
         config = merge_config(config, _read_yaml(CONFIG_DIR / f"{env}.yaml"))
     return config
 
 def add_env_argument(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--env", choices=ENVIROMENTS, default="local", help="Where the pipeline runs")
+    parser.add_argument("--env", choices=ENVIRONMENTS, default="local", help="Where the pipeline runs")
 
 def layer_path(config: dict, layer:str) -> Path:
     paths = config["paths"]
