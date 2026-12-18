@@ -8,7 +8,7 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from src.bronze.transform import month_predicate
-from src.common import add_env_argument, layer_path, load_config
+from src.common import add_env_argument, load_config
 from src.delta_io import read_table, table_ref, write_month
 from src.gold.transform import daily_borough, fare_per_mile, hourly_demand, routes
 from src.spark_session import cache_if_local, get_spark, stop_spark
@@ -53,8 +53,6 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     args = parse_args()
     config = load_config(args.env)
-    table_names = config["tables"]
-    gold_root = layer_path(config, "gold")
     silver_table = table_ref(config, "silver", "silver")
     predicate = month_predicate(args.year, args.month)
 
