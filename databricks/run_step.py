@@ -27,9 +27,11 @@ STEPS = {**REFERENCE_STEPS, ** MONTHLY_STEPS}
 
 # COMMAND ----------
 
-dbutils.widgets.dropdown("step", "ingest_zones", list(STEPS))
-dbutils.widgets.text("year","2024")
-dbutils.widgets.text("month","1")
+# No usable defaults: a missing job parameter must fail, not run the wrong thing
+CHOOSE = "-- choose a step --"
+dbutils.widgets.dropdown("step", CHOOSE, [CHOOSE, *STEPS])
+dbutils.widgets.text("year", "")
+dbutils.widgets.text("month", "")
 
 step = dbutils.widgets.get("step")
 year = dbutils.widgets.get("year")
