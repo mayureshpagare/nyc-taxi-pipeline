@@ -44,7 +44,7 @@ flowchart LR
 | **Reporting** | DuckDB + Metabase / Streamlit | Databricks SQL | Power BI / BigQuery |
 | **Cost** | ₹0 | ₹0 | Free-trial credit |
 
-What changed between environments, and why, is documented in [`docs/environment-comparison.md`](docs/environment-comparison.md).
+What changes between environments, and why, will be written up in `docs/environment-comparison.md` (not started yet).
 
 ---
 
@@ -56,11 +56,12 @@ What changed between environments, and why, is documented in [`docs/environment-
 ├── PROMPT.md                     # Instructions for an AI pair-programmer
 ├── requirements.txt
 ├── config/
-│   └── pipeline.yaml             # Paths, table names, source URLs, rule and quality limits, publish lag
+│   ├── pipeline.yaml             # Paths, table names, source URLs, rule and quality limits, publish lag
+│   └── databricks.yaml           # Overrides for `--env databricks`: catalog tables, volume path
 ├── src/
-│   ├── common.py                 # Project root, config loading, layer paths
-│   ├── spark_session.py          # Local SparkSession with Delta enabled
-│   ├── delta_io.py               # Shared idempotent write (replaceWhere per source month)
+│   ├── common.py                 # Project root, config loading (`--env`), layer paths, target month
+│   ├── spark_session.py          # Local SparkSession with Delta, or the existing session on Databricks
+│   ├── delta_io.py               # Read/write by path or catalog table; idempotent write per source month
 │   ├── smoke_test.py             # Checks Spark + Delta can write and read
 │   ├── ingest/                   # Download raw files to landing
 │   │   └── zones.py              # Download the taxi-zone lookup CSV (reference data)
@@ -75,13 +76,16 @@ What changed between environments, and why, is documented in [`docs/environment-
 │       ├── docker-compose.yaml   # Postgres, api-server, scheduler, dag-processor (LocalExecutor)
 │       ├── requirements.txt      # Packages the pipeline needs inside the container
 │       └── dags/                 # nyc_taxi_monthly (per month), nyc_taxi_zones (reference data)
-├── databricks/                   # Stage 2 notebooks + job definition
+├── databricks/
+│   ├── run_step.py               # Launcher notebook: runs one pipeline step
+│   ├── resolve_month.py          # First job task: picks the month, shares it via task values
+│   └── nyc_taxi_monthly.job.yaml # Job definition exported from the Databricks UI
 ├── cloud/                        # Stage 3 pipeline definitions
 ├── dashboard/
 │   ├── queries.py                # DuckDB views over Gold + check_results (no UI code)
 │   └── app.py                    # Streamlit UI: month picker, KPIs, charts, quality banner
 ├── docs/
-│   ├── environment-comparison.md
+│   ├── environment-comparison.md # Not started yet
 │   └── dashboard.png             # Dashboard screenshot (2024-01)
 └── data/                         # Git-ignored: landing/, bronze/, silver/, gold/, quality/
 ```
@@ -154,6 +158,33 @@ python -m streamlit run dashboard/app.py
 
 ---
 
+## Running on Databricks (Stage 2)
+
+The same `src/` code runs on Databricks Free Edition. `--env databricks` merges `config/databricks.yaml` over `pipeline.yaml`, which switches the layers from local folders to Unity Catalog tables (`workspace.<layer>.<table>`) and the landing zone to a volume.
+
+**One-time setup**
+
+1. In the SQL editor, create the schemas and the landing volume:
+   ```sql
+   CREATE SCHEMA IF NOT EXISTS workspace.landing;
+   CREATE SCHEMA IF NOT EXISTS workspace.bronze;
+   CREATE SCHEMA IF NOT EXISTS workspace.silver;
+   CREATE SCHEMA IF NOT EXISTS workspace.gold;
+   CREATE SCHEMA IF NOT EXISTS workspace.quality;
+   CREATE VOLUME IF NOT EXISTS workspace.landing.files;
+   ```
+2. Clone this repo as a **Git folder** in the workspace.
+3. Open `databricks/run_step`, attach serverless compute, and run the steps `ingest_zones` and `silver_zones` once.
+
+**The monthly job.** `nyc_taxi_monthly` runs `resolve_month → ingest → bronze → silver → gold → quality`, the same chain as the Airflow DAG. [`databricks/nyc_taxi_monthly.job.yaml`](databricks/nyc_taxi_monthly.job.yaml) is its definition, exported from the UI; replace `<your-user>` in the paths before reusing it.
+
+- **Choosing the month:** set the job parameters `target_year` and `target_month`, or leave both blank to use today minus `orchestration.publish_lag_months`.
+- **Why they aren't called `year` and `month`:** job parameters override task parameters with the same name, so blank ones would replace the month that `resolve_month` worked out.
+- **Missing parameters fail:** `run_step` has no usable defaults. This caught a real mistake: a task parameter typed `steps` instead of `step` stopped the job at `gold`, where a default would have run the wrong step and gone green.
+- **Schedule:** 06:00 UTC on the 5th, currently paused. Free Edition limits outbound internet access. If the TLC download is blocked, upload the month's file to the volume under `yellow/yyyy/mm/`; `ingest` then skips the download.
+
+---
+
 ## Data quality
 
 Row counts reconciled between layers (each run fails if they differ):
@@ -165,7 +196,7 @@ Row counts reconciled between layers (each run fails if they differ):
 | 2024-03 | 3,582,628 | 3,582,628 | 3,522,732 | 3,522,732 | $98,291,190.99 |
 | 2026-10 | 4,366,094 | 4,366,094 | 4,347,799 | 4,347,799 | $139,975,373.31 |
 
-2024-01 and 2024-02 were run both by hand and through Airflow with identical results; 2024-03 was triggered manually in Airflow (+18.77% trips on February, inside the ±30% drift limit); 2026-10 was loaded by Airflow's scheduled run.
+2024-01 and 2024-02 were run both by hand and through Airflow with identical results; 2024-03 was triggered manually in Airflow (+18.77% trips on February, inside the ±30% drift limit); 2026-10 was loaded by Airflow's scheduled run. The Databricks Job has also loaded 2024-01 and 2024-02, with the same results as the local runs.
 
 Silver-layer rules for January 2024, applied in this order. A row that breaks several rules is counted under the first one. Counts come from the `silver/_rule_counts` metrics table, which each run writes.
 
@@ -236,7 +267,12 @@ The dashboard (Streamlit) reads only the Gold tables and `check_results`, throug
   - [x] Data-quality checks (independent cross-layer audit, errors vs warnings)
   - [x] Airflow DAG (Docker, monthly schedule with publication lag, manual month params)
   - [x] Dashboard (Streamlit + DuckDB over Gold, quality banner)
-- [ ] **Stage 2 — Databricks Free Edition:** Unity Catalog tables, Databricks Job, quality checks
+- [ ] **Stage 2 — Databricks Free Edition:** Unity Catalog tables, Databricks Job, SQL dashboard
+  - [x] One codebase for local paths and Unity Catalog tables (`--env`)
+  - [x] Launcher notebook and Databricks Job, including the quality checks (2024-01 and 2024-02 match the local results)
+  - [x] Job definition in Git
+  - [ ] Monthly schedule switched on
+  - [ ] Databricks SQL dashboard
 - [ ] **Stage 3 — Cloud sprint:** cloud ingestion, Spark layers, evidence captured, resources torn down
 - [ ] Environment comparison written up
 

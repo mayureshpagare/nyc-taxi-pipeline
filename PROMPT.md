@@ -88,8 +88,10 @@ At the end of each stage, ask me 3–5 interview-style questions about what we b
   - Bronze schema evolution: `write_month(..., merge_schema=True)` only in Bronze, for 2025+ columns `cbd_congestion_fee`, `request_source`
   - Dashboard (`dashboard/`): Streamlit UI over DuckDB `delta_scan` views of Gold and `check_results`; month picker, KPIs, charts, quality banner. Screenshot and January 2024 findings are in the README
   - Stage 1 interview round done. Revisit: guards before a write vs the audit after it, errors vs warnings, re-running downstream layers after a Silver fix, Spark vs DuckDB
-- **Working on today:** Stage 2 kickoff — Databricks Free Edition: Unity Catalog schemas per layer, then port the jobs
-- **Blocked on / questions:** _none_
+  - Stage 2, portable code: `--env local|databricks` merges `config/databricks.yaml` over `pipeline.yaml`; `TableRef` in `src/delta_io.py` is either a path or a Unity Catalog name; on Databricks the existing session is reused and `cache()` is skipped (`src/spark_session.py`)
+  - Stage 2, Databricks Job (`databricks/`): `run_step.py` launcher (no usable defaults, so a missing parameter fails), `resolve_month.py` (job parameters `target_year`/`target_month`, or today minus the publish lag; shared through task values), and the job definition `nyc_taxi_monthly.job.yaml` exported from the UI. Verified: 2024-01 and 2024-02 match the local results; a blank month stops the job at `resolve_month`
+- **Working on today:** finish Stage 2 — Databricks SQL dashboard over Gold, then write `docs/environment-comparison.md` (still empty)
+- **Blocked on / questions:** Can Databricks Free Edition download from the TLC site? Not confirmed yet. Keep the job schedule paused until a run's `ingest` task logs `Saved`
 
 ## Session start prompt
 
