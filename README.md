@@ -41,10 +41,10 @@ flowchart LR
 | **Compute** | Apache Spark + `delta-spark` | Databricks Free Edition (serverless) | Fabric notebooks / Dataproc Serverless |
 | **Storage** | Local folders | Unity Catalog volumes + managed tables | OneLake / Cloud Storage |
 | **Orchestration** | Apache Airflow (Docker) | Databricks Jobs | Fabric Data Factory / Cloud Workflows |
-| **Reporting** | DuckDB + Metabase / Streamlit | Databricks SQL | Power BI / BigQuery |
+| **Reporting** | DuckDB + Streamlit | Databricks SQL (AI/BI dashboard) | Power BI / BigQuery |
 | **Cost** | ₹0 | ₹0 | Free-trial credit |
 
-What changes between environments, and why, will be written up in `docs/environment-comparison.md` (not started yet).
+What changes between environments, and why, is in [`docs/environment-comparison.md`](docs/environment-comparison.md) (local vs Databricks so far; the cloud column follows Stage 3).
 
 ---
 
@@ -83,10 +83,12 @@ What changes between environments, and why, will be written up in `docs/environm
 ├── cloud/                        # Stage 3 pipeline definitions
 ├── dashboard/
 │   ├── queries.py                # DuckDB views over Gold + check_results (no UI code)
-│   └── app.py                    # Streamlit UI: month picker, KPIs, charts, quality banner
+│   ├── app.py                    # Streamlit UI: month picker, KPIs, charts, quality banner
+│   └── nyc_taxi.lvdash.json      # Databricks AI/BI dashboard, exported from the UI
 ├── docs/
-│   ├── environment-comparison.md # Not started yet
-│   └── dashboard.png             # Dashboard screenshot (2024-01)
+│   ├── environment-comparison.md # What changed between local and Databricks, and why
+│   ├── dashboard.png             # Streamlit dashboard screenshot (2024-01)
+│   └── databricks-dashboard.png  # Databricks dashboard screenshot (2024-02)
 └── data/                         # Git-ignored: landing/, bronze/, silver/, gold/, quality/
 ```
 
@@ -181,7 +183,16 @@ The same `src/` code runs on Databricks Free Edition. `--env databricks` merges 
 - **Choosing the month:** set the job parameters `target_year` and `target_month`, or leave both blank to use today minus `orchestration.publish_lag_months`.
 - **Why they aren't called `year` and `month`:** job parameters override task parameters with the same name, so blank ones would replace the month that `resolve_month` worked out.
 - **Missing parameters fail:** `run_step` has no usable defaults. This caught a real mistake: a task parameter typed `steps` instead of `step` stopped the job at `gold`, where a default would have run the wrong step and gone green.
-- **Schedule:** 06:00 UTC on the 5th, currently paused. Free Edition limits outbound internet access. If the TLC download is blocked, upload the month's file to the volume under `yellow/yyyy/mm/`; `ingest` then skips the download.
+- **Schedule:** 06:00 UTC on the 5th, currently paused, because every run uses the daily Free Edition compute quota. Free Edition limits outbound internet access, but the TLC site is reachable: the job downloaded 2024-02 (50.3 MB) into the volume. If that ever changes, upload the month's file to the volume under `yellow/yyyy/mm/`; `ingest` then skips the download.
+
+**The dashboard.** [`dashboard/nyc_taxi.lvdash.json`](dashboard/nyc_taxi.lvdash.json) is an AI/BI dashboard over the same Gold tables and `quality.check_results` as the Streamlit app. To reuse it, go to **Dashboards → Import dashboard from file** and attach your SQL warehouse.
+
+- **Seven datasets, one filter:** each dataset has a `month_label` column (`2024-02`), and a single Month filter is connected to all seven. The datasets are small enough that the filter runs in the browser without re-querying the warehouse.
+- **Month-over-month change** uses a window over `year * 12 + month` with `RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING`, so the change is only shown when the calendar month before is loaded. `lag()` would compare with whichever month was loaded before it.
+- **Trust status:** `TRUSTED`, `DO NOT TRUST` (an error-level check failed) or `NOT CHECKED` (no quality results), so a month without checks can't look trustworthy.
+- Values for 2024-02 match the Streamlit dashboard: 2,966,005 trips (+1.36%), $80,978,467.98 revenue (+0.79%), $5.72 per mile.
+
+![Databricks dashboard for February 2024](docs/databricks-dashboard.png)
 
 ---
 
@@ -272,9 +283,9 @@ The dashboard (Streamlit) reads only the Gold tables and `check_results`, throug
   - [x] Launcher notebook and Databricks Job, including the quality checks (2024-01 and 2024-02 match the local results)
   - [x] Job definition in Git
   - [ ] Monthly schedule switched on
-  - [ ] Databricks SQL dashboard
+  - [x] Databricks SQL dashboard (AI/BI, exported to Git)
 - [ ] **Stage 3 — Cloud sprint:** cloud ingestion, Spark layers, evidence captured, resources torn down
-- [ ] Environment comparison written up
+- [ ] Environment comparison written up (local vs Databricks done; cloud after Stage 3)
 
 ---
 

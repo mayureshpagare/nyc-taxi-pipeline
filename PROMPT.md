@@ -90,8 +90,11 @@ At the end of each stage, ask me 3–5 interview-style questions about what we b
   - Stage 1 interview round done. Revisit: guards before a write vs the audit after it, errors vs warnings, re-running downstream layers after a Silver fix, Spark vs DuckDB
   - Stage 2, portable code: `--env local|databricks` merges `config/databricks.yaml` over `pipeline.yaml`; `TableRef` in `src/delta_io.py` is either a path or a Unity Catalog name; on Databricks the existing session is reused and `cache()` is skipped (`src/spark_session.py`)
   - Stage 2, Databricks Job (`databricks/`): `run_step.py` launcher (no usable defaults, so a missing parameter fails), `resolve_month.py` (job parameters `target_year`/`target_month`, or today minus the publish lag; shared through task values), and the job definition `nyc_taxi_monthly.job.yaml` exported from the UI. Verified: 2024-01 and 2024-02 match the local results; a blank month stops the job at `resolve_month`
-- **Working on today:** finish Stage 2 — Databricks SQL dashboard over Gold, then write `docs/environment-comparison.md` (still empty)
-- **Blocked on / questions:** Can Databricks Free Edition download from the TLC site? Not confirmed yet. Keep the job schedule paused until a run's `ingest` task logs `Saved`
+  - Stage 2, dashboard: AI/BI dashboard over Gold and `check_results` (`dashboard/nyc_taxi.lvdash.json`, screenshot `docs/databricks-dashboard.png`); seven datasets with `month_label`, one Month filter across all of them, trust status, month-over-month change via a `RANGE` window. 2024-02 matches the Streamlit numbers
+  - Free Edition can download from TLC: the job's `ingest` saved the 2024-02 file (50.3 MB) to the volume
+  - `docs/environment-comparison.md`: local vs Databricks written; cloud column to add after Stage 3
+- **Working on today:** wrap up Stage 2 — Stage 2 interview round, then decide whether to switch on the job schedule (it uses the daily Free Edition quota). Then plan Stage 3 (revisit the emulator vs cloud trial decision first)
+- **Blocked on / questions:** none
 
 ## Session start prompt
 
