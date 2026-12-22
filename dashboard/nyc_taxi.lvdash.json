@@ -1,0 +1,1066 @@
+{
+  "datasets": [
+    {
+      "name": "abb45b46",
+      "displayName": "trust",
+      "queryLines": [
+        "WITH months AS (\r\n",
+        "  SELECT DISTINCT _source_year, _source_month FROM workspace.gold.daily_borough\r\n",
+        "),\r\n",
+        "checks AS (\r\n",
+        "  SELECT _source_year, _source_month,\r\n",
+        "         count(*) AS checks_run,\r\n",
+        "         count_if(severity = 'error' AND status = 'fail') AS failed_errors,\r\n",
+        "         count_if(severity = 'warn'  AND status = 'fail') AS warnings\r\n",
+        "  FROM workspace.quality.check_results\r\n",
+        "  GROUP BY _source_year, _source_month\r\n",
+        ")\r\n",
+        "SELECT format_string('%d-%02d', _source_year, _source_month) AS month_label,\r\n",
+        "       CASE WHEN checks_run IS NULL THEN 'NOT CHECKED'\r\n",
+        "            WHEN failed_errors > 0  THEN 'DO NOT TRUST'\r\n",
+        "            ELSE 'TRUSTED' END AS trust_status,\r\n",
+        "       coalesce(checks_run, 0)    AS checks_run,\r\n",
+        "       coalesce(failed_errors, 0) AS failed_errors,\r\n",
+        "       coalesce(warnings, 0)      AS warnings\r\n",
+        "FROM months\r\n",
+        "LEFT JOIN checks USING (_source_year, _source_month)  -- keeps months with no checks"
+      ]
+    },
+    {
+      "name": "9db31e91",
+      "displayName": "kpis",
+      "queryLines": [
+        "WITH trips AS (\r\n",
+        "  SELECT _source_year, _source_month,\r\n",
+        "         sum(trips) AS trips, sum(revenue_usd) AS revenue_usd\r\n",
+        "  FROM workspace.gold.daily_borough\r\n",
+        "  GROUP BY _source_year, _source_month\r\n",
+        "),\r\n",
+        "fares AS (\r\n",
+        "  SELECT _source_year, _source_month,\r\n",
+        "         sum(fare_usd) / sum(miles) AS fare_per_mile  -- ratio of sums, not average of ratios\r\n",
+        "  FROM workspace.gold.fare_per_mile\r\n",
+        "  GROUP BY _source_year, _source_month\r\n",
+        "),\r\n",
+        "monthly AS (\r\n",
+        "  SELECT format_string('%d-%02d', _source_year, _source_month) AS month_label,\r\n",
+        "         _source_year * 12 + _source_month AS month_index,\r\n",
+        "         trips, revenue_usd, fare_per_mile\r\n",
+        "  FROM trips JOIN fares USING (_source_year, _source_month)\r\n",
+        ")\r\n",
+        "SELECT month_label, trips, revenue_usd, fare_per_mile,\r\n",
+        "       trips / max(trips) OVER previous_month - 1 AS trips_change,\r\n",
+        "       revenue_usd / max(revenue_usd) OVER previous_month - 1 AS revenue_change\r\n",
+        "FROM monthly\r\n",
+        "-- RANGE looks for exactly the month before; lag() would take whichever row came before\r\n",
+        "WINDOW previous_month AS (ORDER BY month_index RANGE BETWEEN 1 PRECEDING AND 1 PRECEDING)"
+      ]
+    },
+    {
+      "name": "f32446f0",
+      "displayName": "daily",
+      "queryLines": [
+        "SELECT format_string('%d-%02d', _source_year, _source_month) AS month_label,\r\n",
+        "       trip_date, coalesce(pu_borough, 'Unknown') AS pickup_borough, trips\r\n",
+        "FROM workspace.gold.daily_borough"
+      ]
+    },
+    {
+      "name": "ab1266ff",
+      "displayName": "hourly",
+      "queryLines": [
+        "SELECT format_string('%d-%02d', _source_year, _source_month) AS month_label,\r\n",
+        "       -- \"1 Mon\" ... \"7 Sun\", so alphabetical order is also weekday order\r\n",
+        "       concat(CASE WHEN day_of_week = 1 THEN 7 ELSE day_of_week - 1 END, ' ', day_name) AS weekday,\r\n",
+        "       hour, trips\r\n",
+        "FROM workspace.gold.hourly_demand"
+      ]
+    },
+    {
+      "name": "f9cb73d1",
+      "displayName": "fare",
+      "queryLines": [
+        "SELECT format_string('%d-%02d', _source_year, _source_month) AS month_label,\r\n",
+        "       coalesce(pu_borough, 'Unknown') AS pickup_borough, fare_per_mile, trips_used\r\n",
+        "FROM workspace.gold.fare_per_mile"
+      ]
+    },
+    {
+      "name": "14f3d9ea",
+      "displayName": "routes",
+      "queryLines": [
+        "SELECT format_string('%d-%02d', _source_year, _source_month) AS month_label,\r\n",
+        "       route_rank, concat(pu_zone, ' → ', do_zone) AS route, trips,\r\n",
+        "       round(avg_distance_miles, 2) AS avg_miles,\r\n",
+        "       round(avg_trip_minutes, 1)   AS avg_minutes\r\n",
+        "FROM workspace.gold.routes\r\n",
+        "WHERE route_rank <= 10"
+      ]
+    },
+    {
+      "name": "613399cf",
+      "displayName": "quality",
+      "queryLines": [
+        "SELECT format_string('%d-%02d', _source_year, _source_month) AS month_label,\r\n",
+        "       check_order, check_name, severity, status, observed, expected, detail, checked_at\r\n",
+        "FROM workspace.quality.check_results"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "86765fb6",
+      "displayName": "Untitled page",
+      "layout": [
+        {
+          "widget": {
+            "name": "month",
+            "queries": [
+              {
+                "name": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25abc318ab8bb42fc54ac01302_month_label",
+                "query": {
+                  "datasetName": "abb45b46",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    },
+                    {
+                      "name": "month_label_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25c5011160ac440baa0bf1b47c_month_label",
+                "query": {
+                  "datasetName": "9db31e91",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    },
+                    {
+                      "name": "month_label_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25cbf71a53adaf0f7ae2c2eb0a_month_label",
+                "query": {
+                  "datasetName": "f32446f0",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    },
+                    {
+                      "name": "month_label_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25d1f4101ba22081adab52eb55_month_label",
+                "query": {
+                  "datasetName": "ab1266ff",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    },
+                    {
+                      "name": "month_label_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25da88136fb448f7314a367578_month_label",
+                "query": {
+                  "datasetName": "f9cb73d1",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    },
+                    {
+                      "name": "month_label_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25e12a1b7cb8f408726ec5ec11_month_label",
+                "query": {
+                  "datasetName": "14f3d9ea",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    },
+                    {
+                      "name": "month_label_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25ea1e1b359ef081198817dde8_month_label",
+                "query": {
+                  "datasetName": "613399cf",
+                  "fields": [
+                    {
+                      "name": "month_label",
+                      "expression": "`month_label`"
+                    },
+                    {
+                      "name": "month_label_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "selection": {
+                "defaultSelection": {
+                  "values": {
+                    "dataType": "STRING",
+                    "values": [
+                      {
+                        "value": "2024-02"
+                      }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Month",
+                  "fields": []
+                }
+              },
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "month_label",
+                    "queryName": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25abc318ab8bb42fc54ac01302_month_label"
+                  },
+                  {
+                    "fieldName": "month_label",
+                    "queryName": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25c5011160ac440baa0bf1b47c_month_label"
+                  },
+                  {
+                    "fieldName": "month_label",
+                    "queryName": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25cbf71a53adaf0f7ae2c2eb0a_month_label"
+                  },
+                  {
+                    "fieldName": "month_label",
+                    "queryName": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25d1f4101ba22081adab52eb55_month_label"
+                  },
+                  {
+                    "fieldName": "month_label",
+                    "queryName": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25da88136fb448f7314a367578_month_label"
+                  },
+                  {
+                    "fieldName": "month_label",
+                    "queryName": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25e12a1b7cb8f408726ec5ec11_month_label"
+                  },
+                  {
+                    "fieldName": "month_label",
+                    "queryName": "dashboards/01f1fe2574921e6eb71013bbc81d9719/datasets/01f1fe25ea1e1b359ef081198817dde8_month_label"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "data-status",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "abb45b46",
+                  "fields": [
+                    {
+                      "name": "trust_status",
+                      "expression": "`trust_status`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "showDescription": false,
+                "title": {
+                  "value": "Data Status",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "trust_status"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "trips",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "9db31e91",
+                  "fields": [
+                    {
+                      "name": "sum(trips)",
+                      "expression": "SUM(`trips`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Trips",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(trips)",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    },
+                    "significantFigures": {
+                      "type": "all"
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "trips-vs-previous-month-1",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "9db31e91",
+                  "fields": [
+                    {
+                      "name": "max(trips_change)",
+                      "expression": "MAX(`trips_change`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Trips vs Previous Month",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(trips_change)",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "9db31e91",
+                  "fields": [
+                    {
+                      "name": "sum(revenue_usd)",
+                      "expression": "SUM(`revenue_usd`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Revenue",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(revenue_usd)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "fare-per-mile",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "9db31e91",
+                  "fields": [
+                    {
+                      "name": "max(fare_per_mile)",
+                      "expression": "MAX(`fare_per_mile`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Fare per Mile",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(fare_per_mile)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue-vs-previous-month-1",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "9db31e91",
+                  "fields": [
+                    {
+                      "name": "max(revenue_change)",
+                      "expression": "MAX(`revenue_change`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Revenue vs Previous Month",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "max(revenue_change)",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "daily-trips-borough",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "f32446f0",
+                  "fields": [
+                    {
+                      "name": "pickup_borough",
+                      "expression": "`pickup_borough`"
+                    },
+                    {
+                      "name": "daily(trip_date)",
+                      "expression": "DATE_TRUNC(\"DAY\", `trip_date`)"
+                    },
+                    {
+                      "name": "sum(trips)",
+                      "expression": "SUM(`trips`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Daily Trips by borough",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "daily(trip_date)",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(trips)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "pickup_borough",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            },
+            "variables": []
+          },
+          "position": {
+            "x": 4,
+            "y": 10,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "demand-by-day-and-hour",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ab1266ff",
+                  "fields": [
+                    {
+                      "name": "sum(trips)",
+                      "expression": "SUM(`trips`)"
+                    },
+                    {
+                      "name": "hour",
+                      "expression": "`hour`"
+                    },
+                    {
+                      "name": "weekday",
+                      "expression": "`weekday`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Demand by Day and hour",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "heatmap",
+              "encodings": {
+                "x": {
+                  "fieldName": "hour",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "weekday",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "color": {
+                  "fieldName": "sum(trips)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "label": {
+                  "show": false
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 10,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "fare-per-mile-borough",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "f9cb73d1",
+                  "fields": [
+                    {
+                      "name": "pickup_borough",
+                      "expression": "`pickup_borough`"
+                    },
+                    {
+                      "name": "max(fare_per_mile)",
+                      "expression": "MAX(`fare_per_mile`)"
+                    },
+                    {
+                      "name": "ref1",
+                      "expression": "`pickup_borough`"
+                    },
+                    {
+                      "name": "ref2",
+                      "expression": "MAX(`fare_per_mile`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Fare per mile by borough",
+                  "fields": []
+                }
+              },
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "pickup_borough",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "max(fare_per_mile)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  },
+                  "displayName": "Max Fare per mile",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "label": {
+                  "show": true
+                },
+                "tooltip": {
+                  "content": {
+                    "value": "**{{ field:ref1 }}**\n\nMax Fare per mile: **{{ field:ref2 }}**",
+                    "fields": [
+                      {
+                        "fieldName": "ref1",
+                        "queryName": "main_query"
+                      },
+                      {
+                        "fieldName": "ref2",
+                        "queryName": "main_query",
+                        "format": {
+                          "type": "number-plain",
+                          "abbreviation": "compact",
+                          "decimalPlaces": {
+                            "type": "max",
+                            "places": 2
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "top-10-routes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "14f3d9ea",
+                  "fields": [
+                    {
+                      "name": "route_rank",
+                      "expression": "`route_rank`"
+                    },
+                    {
+                      "name": "route",
+                      "expression": "`route`"
+                    },
+                    {
+                      "name": "trips",
+                      "expression": "`trips`"
+                    },
+                    {
+                      "name": "avg_miles",
+                      "expression": "`avg_miles`"
+                    },
+                    {
+                      "name": "avg_minutes",
+                      "expression": "`avg_minutes`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Top 10 routes",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "route_rank"
+                  },
+                  {
+                    "fieldName": "route"
+                  },
+                  {
+                    "fieldName": "trips"
+                  },
+                  {
+                    "fieldName": "avg_miles"
+                  },
+                  {
+                    "fieldName": "avg_minutes"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "data-quality-checks",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "613399cf",
+                  "fields": [
+                    {
+                      "name": "check_order",
+                      "expression": "`check_order`"
+                    },
+                    {
+                      "name": "check_name",
+                      "expression": "`check_name`"
+                    },
+                    {
+                      "name": "severity",
+                      "expression": "`severity`"
+                    },
+                    {
+                      "name": "status",
+                      "expression": "`status`"
+                    },
+                    {
+                      "name": "observed",
+                      "expression": "`observed`"
+                    },
+                    {
+                      "name": "expected",
+                      "expression": "`expected`"
+                    },
+                    {
+                      "name": "detail",
+                      "expression": "`detail`"
+                    },
+                    {
+                      "name": "checked_at",
+                      "expression": "`checked_at`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": {
+                  "value": "Data Quality checks",
+                  "fields": []
+                }
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "check_order"
+                  },
+                  {
+                    "fieldName": "check_name"
+                  },
+                  {
+                    "fieldName": "severity"
+                  },
+                  {
+                    "fieldName": "status"
+                  },
+                  {
+                    "fieldName": "observed"
+                  },
+                  {
+                    "fieldName": "expected"
+                  },
+                  {
+                    "fieldName": "detail"
+                  },
+                  {
+                    "fieldName": "checked_at"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "e415ed05",
+            "spec": {
+              "widgetType": "text",
+              "version": 1,
+              "encodings": {
+                "text": {
+                  "lines": [
+                    "Source: NYC TLC yellow taxi trips. Boroughs with few trips have unreliable fares per mile."
+                  ],
+                  "fields": []
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    },
+    "applyModeEnabled": false
+  }
+}
